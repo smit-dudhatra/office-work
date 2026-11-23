@@ -38,12 +38,16 @@ npm start            # http://localhost:5050
   totals), the same figures as on screen, and beside that a NIFTY 50 table: the time of the snapshot, the time
   left to 3:40 PM ("Market closed" after it and at weekends), the LTP with its change from the previous close
   (points and %), today's high and low with the time each was made, and today's range (high − low). Times are IST.
-  The time of the high / low comes from the day's 1-minute candles (Upstox, else Angel One), so it is the minute
-  it was made; a new high or low made while the app is open takes the time of the tick that made it.
-  **First CE At** / **First PE At** show the SELL CE / PE (flips included) whose strike is nearest the NIFTY LTP,
-  either side, in the nearest expiry that has a sold option: `24500 CE (+527.00) @ 45.20 LTP`. The distance is
-  positive out of the money (CE: strike − LTP, PE: LTP − strike) and negative in it; the option's LTP is left off
-  until the live feed has it.
+  The high and low, and when each was made, are of the session only, 9:15:00 AM to 3:40:00 PM (see
+  [Today's high and low](#todays-high-and-low)), so a pre-open price never shows up as the high or low, or 9:07 as
+  its time.
+  **First CE At** / **First PE At** show the lowest SELL CE strike and the highest SELL PE strike (flips included),
+  the first each way NIFTY reaches, in the nearest expiry that has a sold option:
+  `25200 PE (-268.80, -1.06%) OTM @ 40.65 LTP`. The
+  distance is strike − LTP, in points and as a % of the NIFTY LTP: negative below the LTP, positive above it, as
+  the breakeven's are. *OTM* / *ITM* says whether the option is out of or in the money (a CE is out of it above the
+  LTP, a PE below). The option's LTP is left off until the live feed has it. The header shows the same (see
+  [First CE / PE](#first-ce--pe)).
 
 ## What the parser does
 
@@ -123,6 +127,67 @@ tick (the same live price as the daily analysis card).
 - Like Live P&L, it needs the Buy Price and Sell Price columns; a row with no entry price is left out, and a note says
   how many.
 
+### P&L simulator
+
+**P&L simulator**, a row under the lots table, lists the P&L if NIFTY 50 closes the nearest expiry at each price from
+1% below the lowest strike in the sheet to 1% above the highest (every position counts, BUY or SELL, any expiry), every
+50 points. Each end is rounded to the nearest 50: with strikes from 24600 to 25950, 24600 − 1% = 24354 and
+25950 + 1% = 26209.5, so the closes are 24350, 24400 … 26150, 26200.
+
+- It starts closed (click it to open), and opens closed again for each new paste. Closed, it still shows the range,
+  the breakeven, and the max profit and max loss with the NIFTY price each is made at.
+- Each close is worked out as the Expiry P&L is: the nearest expiry's options at what they are in the money (₹1.00 out
+  of it), later expiries at their live LTP, every row with the side it shows (flips included). At the NIFTY LTP the
+  two give the same figure.
+- The closes with the highest P&L are green and those with the lowest red, every close that ties included, so a flat
+  max-profit zone (between the sold strikes of an iron condor, say) shows whole. They are named for what they are:
+  when even the lowest P&L is a profit, it's *Least profit* rather than *Max loss* (and *Least loss* when even the
+  highest is a loss).
+- Beside each amount, in the simulator's row and beside the table, is the NIFTY price it's made at: one close for a
+  single peak (*Max profit 6,675.00 @ NIFTY 24,800*, a butterfly), the whole zone when it's flat
+  (*Max profit 3,750.00 @ NIFTY 24,800 – 25,700*). A zone that reaches the end of the table, with the P&L flat past
+  it, is open-ended: *Max loss -15,000.00 @ NIFTY ≥ 26,000*, since it's the same at every close above. Where the P&L
+  keeps changing past the end (a sold option with no hedge), the price is the table's last close and the amount is
+  only the most within the table.
+- Like Expiry P&L, it needs the Buy Price and Sell Price columns; a row with no entry price is left out, and a note
+  says how many. It isn't in the CSV or JPEG export.
+
+#### Breakeven
+
+**Breakeven** in the header, in the simulator's row and beside its table gives the NIFTY closes where the expiry P&L
+turns between profit and loss, with each one's distance from the NIFTY LTP and the range between them as a % of the
+LTP: `24,749 – 25,751`, `-1.02% / +2.98% · range 4.01%` (range = (upper − lower) ÷ LTP). The percentages move with
+the LTP. In the table, a divider marks each breakeven between the closes either side of it.
+
+- The levels are exact, not rounded to 50, and found wherever they are, outside the table's range too (a short
+  straddle's often are; their dividers then go above the first row or below the last). The P&L is a straight line
+  between the points where an option of the nearest expiry starts to be worth more than ₹1 (CE: strike + 1, PE:
+  strike − 1), so each breakeven is worked out from the line it falls on, not estimated.
+- It names the profit zone, so it reads right for any shape: `24,749 – 25,751` (loss outside, e.g. an iron condor),
+  `Above 24,755` (a sold put), `Below 24,401 and above 25,599` (a bought straddle, loss in between). With no
+  breakeven it says *None*, and whether that's no loss at any close or a loss at every close.
+- With later expiries, they count at their live P&L as in the simulator, so the breakeven moves with their prices and
+  the label names the expiry that settles, e.g. *Breakeven (25 Nov)*.
+
+### First CE / PE
+
+**First CE** and **First PE** in the header are the first sold options the market reaches each way, the same as the
+JPEG's *First CE At* / *First PE At*: the lowest SELL CE strike (NIFTY rising) and the highest SELL PE strike (NIFTY
+falling), flips included, in the nearest expiry that has a sold option. Under the strike: its distance from the LTP in
+points and as a % of the LTP, whether it's out of or in the money, then the option's LTP, e.g. `25,200 PE` /
+`-268.80 (-1.06%) OTM @ 40.65`.
+
+- Once NIFTY crosses it, it stays on that strike and shows *ITM*, however deep: with 25,600 and 25,650 CE sold and
+  NIFTY at 25,640.10, First CE is `25,600 CE` / `-40.10 (-0.16%) ITM`, not the nearer 25,650.
+
+- The distance is strike − LTP for both: negative below the LTP and positive above it, the same way round as the
+  breakeven's percentages. So a PE out of the money is negative and a CE out of the money positive.
+- The colour is the moneyness, not the sign: green and *OTM* out of the money (CE above the LTP, PE below it), red
+  and *ITM* in it, plain and *ATM* at the LTP. It moves with every NIFTY tick; the strike itself only changes when
+  the sold positions do.
+- They show when at least one row is a SELL. With no SELL CE (or PE) the figure is *—*, *no SELL CE*. With more than
+  one expiry in the sheet, the label names the expiry, e.g. *First CE (25 Nov)*.
+
 ### Margin
 
 The header shows the **Margin (NRML)** the positions need. The broker works it out for all of them together, so hedges
@@ -185,6 +250,22 @@ Neutral when they're even (sideways and neutral rows don't count towards either 
   today in that data is ignored; today's candle is the live one.
 - When the market is closed, the last session is shown, and the card says so.
 
+### Today's high and low
+
+Today's high and low (in this card, and the JPEG's *Nifty Made High At* / *Made Low At* and range) are taken over the
+session only, **9:15:00 AM to 3:40:00 PM IST**, both included, so the pre-open (9:00–9:08) and anything after 3:40 PM
+don't count. The feed's own day high and low can include the pre-open, so they aren't used as they are:
+
+- They come from the day's 1-minute candles (Upstox, else Angel One), the whole minutes in the session only (the
+  9:15 candle is the first, the 3:39 one the last), and from the LTP of every tick in the session while the app is
+  open. The higher high and the lower low win; when a candle and a tick are level, the earlier time does. The time
+  is the minute (or the tick) it was made.
+- The candles load once a day, and again (at most once a minute) when the feed's high or low goes past the session's
+  and has moved since they last loaded: a high or low the ticks missed, e.g. while the feed was down. A feed high or
+  low that hasn't moved since is the pre-open's, and is left alone.
+- Before 9:15 AM there is no high or low yet, so the rows that need them show *—*. Until the candles first load (a
+  moment at start), the feed's high and low stand in, without a time.
+
 ## Data sources
 
 **Upstox** is the main source. The server holds one Upstox V3 market-data WebSocket with the NIFTY 50 index (full
@@ -231,7 +312,8 @@ from the computer running the server. The session lasts until Angel expires it, 
 | GET | `/api/lot-sizes?expiries=27OCT2026,03NOV2026` | — | `{ '27OCT2026': 65 }`, null for an expiry Angel One doesn't list |
 | POST | `/api/angel/login` | JSON `{ totp }` | `{ ok: true }` |
 
-`highAt` / `lowAt` are when today's high and low were made (ms since 1970, null when not known yet).
+`today` is the session's, 9:15:00 AM to 3:40:00 PM IST (null before 9:15 AM); `highAt` / `lowAt` are when its high
+and low were made (ms since 1970, null when not known yet).
 
 `fills` is only present when some data cell has a colour. It has the same shape as `rows`, and each entry is
 `'#RRGGBB'` or `null`. `headerFills` (one entry per column, same format) is only present when some header cell has

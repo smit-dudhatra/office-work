@@ -410,6 +410,14 @@ kbd {
   cursor: help;
 }
 
+/* A small line under a figure (the breakeven's distance from the LTP) */
+.delta-sub {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .delta-figures dd.is-stale {
   opacity: 0.55;
 }
@@ -545,11 +553,13 @@ kbd {
   white-space: nowrap;
 }
 
-.margin-details {
+.margin-details,
+.sim-details {
   border-bottom: 1px solid var(--border);
 }
 
-.margin-details > summary {
+.margin-details > summary,
+.sim-details > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -561,11 +571,13 @@ kbd {
   cursor: pointer;
 }
 
-.margin-details > summary::-webkit-details-marker {
+.margin-details > summary::-webkit-details-marker,
+.sim-details > summary::-webkit-details-marker {
   display: none;
 }
 
-.margin-details > summary::before {
+.margin-details > summary::before,
+.sim-details > summary::before {
   content: '';
   width: 6px;
   height: 6px;
@@ -576,20 +588,24 @@ kbd {
   transition: transform 0.15s;
 }
 
-.margin-details[open] > summary::before {
+.margin-details[open] > summary::before,
+.sim-details[open] > summary::before {
   transform: rotate(45deg);
 }
 
-.margin-details > summary:hover {
+.margin-details > summary:hover,
+.sim-details > summary:hover {
   background: var(--row-hover);
 }
 
-.margin-details > summary:focus-visible {
+.margin-details > summary:focus-visible,
+.sim-details > summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.margin-details-meta {
+.margin-details-meta,
+.sim-meta {
   color: var(--text-muted);
   font-weight: 400;
 }
@@ -656,6 +672,118 @@ kbd {
   color: var(--text-muted);
   font-size: 12.5px;
   line-height: 1.7;
+}
+
+/* ------------------------------------------------------------ P&L simulator */
+
+.sim-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 28px;
+  padding: 2px 14px 12px;
+}
+
+.sim-scroll {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.sim-table {
+  width: auto;
+  font-size: 13px;
+}
+
+.sim-table thead th {
+  padding: 6px 14px;
+}
+
+.sim-table td {
+  min-width: 110px;
+  padding: 4px 14px;
+}
+
+.sim-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* The highest P&L (green) and the lowest (red), every close that ties */
+.sim-table tbody tr.is-best {
+  background: color-mix(in srgb, var(--pos) 16%, transparent);
+}
+
+.sim-table tbody tr.is-worst {
+  background: color-mix(in srgb, var(--neg) 16%, transparent);
+}
+
+.sim-table tbody tr.is-best > *,
+.sim-table tbody tr.is-worst > * {
+  font-weight: 650;
+}
+
+.sim-table tbody tr.is-best > :first-child {
+  box-shadow: inset 3px 0 0 var(--pos);
+}
+
+.sim-table tbody tr.is-worst > :first-child {
+  box-shadow: inset 3px 0 0 var(--neg);
+}
+
+/* The NIFTY price of the max profit / loss, in the simulator's row */
+.sim-at {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Where the P&L crosses zero, between the closes either side of it */
+.sim-table tbody tr.sim-breakeven > td {
+  padding: 2px 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.sim-facts {
+  flex: 1 1 280px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.sim-facts strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.sim-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.sim-swatch.is-best {
+  background: color-mix(in srgb, var(--pos) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--pos);
+}
+
+.sim-swatch.is-worst {
+  background: color-mix(in srgb, var(--neg) 16%, transparent);
+  box-shadow: inset 2px 0 0 var(--neg);
+}
+
+.sim-swatch.is-breakeven {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* ------------------------------------------------- lots by side and CE / PE */

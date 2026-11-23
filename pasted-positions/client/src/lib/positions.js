@@ -123,6 +123,27 @@ export function expiryValue(position, spot) {
 }
 
 /**
+ * P&L of the positions if NIFTY settled at `spot` on `nearestExpiry`: its options at their expiry value, later
+ * expiries at their live P&L (they would still be trading). `entries` runs alongside `positions`, each
+ * { buy, pnl, priced } or null; `buy` is the side the row shows (flips included). Returns { pnl, missing }: a row
+ * with no entry price (or, for a later expiry, no live price) is left out and counted in `missing`; `pnl` is null
+ * when no row has a value.
+ */
+export function settledPnl(positions, entries, nearestExpiry, spot) {
+  let pnl = null;
+  let missing = 0;
+  entries.forEach((entry, i) => {
+    if (!entry) return;
+    const position = positions[i];
+    const settles = position.expiry === nearestExpiry;
+    const value = settles ? pnlAt(position, entry.buy, expiryValue(position, spot)) : entry.pnl;
+    if (value !== null) pnl = (pnl ?? 0) + value;
+    else if (settles || entry.priced) missing += 1;
+  });
+  return { pnl, missing };
+}
+
+/**
  * The positions in a sheet, or null when it doesn't look like a list of options:
  * { positions, prices }. `positions` has an entry per row, { expiry, strike, type, quantity, lotSize, buy,
  * buyPrice, sellPrice }, or null for a row that isn't a position. `prices` is { buy, sell, pnl } (column

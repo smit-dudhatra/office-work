@@ -1,6 +1,6 @@
 import { dailyCandles, minuteCandles, nseQuote } from './angel.js';
 import { feedStatus, onSourceChange, sourceInfo, watch } from './feed.js';
-import { istDate, marketOpen } from './market.js';
+import { inSession, istDate, marketOpen } from './market.js';
 import { NIFTY_INDEX_KEY, upstoxConfigured, upstoxDailyCandles, upstoxMinuteCandles } from './upstox.js';
 
 // Daily analysis of NIFTY 50 for the browser: past daily candles (loaded once a day) against today's candle,
@@ -17,16 +17,18 @@ const RETRY_MS = 30_000;
 const PUSH_MS = 250; // at most four updates a second
 const STATUS_CHECK_MS = 30_000; // notices the market opening or closing
 const HEARTBEAT_MS = 15_000;
-const MINUTE_RETRY_MS = 60_000; // minute candles again while the time of the high or low is unknown
+const MINUTE_RETRY_MS = 60_000; // minute candles at most once a minute
 export const EMA_PERIODS = [5, 21, 252];
 
 const clients = new Set(); // { res }
 let status = { state: 'connecting', message: '' };
 let problem = null; // { state, message } when the candles or the first quote couldn't be loaded
 let history = null; // { candles, loadedOn }
-let today = null; // { date, time, ltp, open, high, low }
-// When the day's high and low were made (ms): `seen` from the ticks, `minute` from the day's 1-minute candles.
-// Each is { date, high, highAt, low, lowAt }; `seen` has no time for the high / low it found already made.
+let today = null; // { date, time, ltp, open, high, low }, the high and low as the feed gives them
+// Today's high and low over the session only (9:15:00 AM to 3:40:00 PM IST, so not the pre-open), and when each was
+// made (ms): `seen` from the LTP of the ticks in the session, `minute` from the day's 1-minute candles in it. Each is
+// { date, high, highAt, low, lowAt }, the values null while the session has none; `minute.feed` is the feed's
+// { high, low } when the candles were asked for.
 let seen = null;
 let minute = null;
 let minuteFetchedAt = 0;
@@ -152,48 +154,80 @@ async function loadMinute(date) {
     }
   }
   candles ??= await minuteCandles('NSE', NIFTY_TOKEN, date);
+  // Whole minutes in the session (a candle's time is its start): 9:15 is the first, 3:39 the last
+  const session = candles.filter((candle) => inSession(candle.time) && inSession(candle.time + 60_000));
   return {
     date,
-    ...extreme(candles, 'high', (a, b) => a > b),
-    ...extreme(candles, 'low', (a, b) => a < b),
+    ...extreme(session, 'high', (a, b) => a > b),
+    ...extreme(session, 'low', (a, b) => a < b),
   };
-}
-
-/** Notes the time of a new high or low that the ticks show being made. */
-function noteExtremes(next) {
-  if (!(next.high > 0 && next.low > 0)) return;
-  if (seen?.date !== next.date) {
-    seen = { date: next.date, high: next.high, highAt: null, low: next.low, lowAt: null };
-    return;
-  }
-  if (next.high > seen.high) Object.assign(seen, { high: next.high, highAt: next.time });
-  if (next.low < seen.low) Object.assign(seen, { low: next.low, lowAt: next.time });
 }
 
 /**
- * When the day's high and low were made (ms, null when unknown): the tick that made it, else the minute candle
- * that reached it. The candles may be older than a high the ticks saw, so the ticks win when theirs is as high.
+ * `seen` after the tick `next` ({ date, time, ltp }): a new high or low when its LTP is one and its time is in the
+ * session. A tick outside the session (the pre-open, or after 3:40 PM) changes nothing.
  */
-function extremeTimes(date) {
-  const ticks = seen?.date === date ? seen : null;
-  const candles = minute?.date === date ? minute : null;
-  const pick = (side, atLeast) => {
-    const at = `${side}At`;
-    if (ticks?.[at] && (candles?.[side] == null || atLeast(ticks[side], candles[side]))) return ticks[at];
-    return candles?.[at] ?? null;
+export function noteSession(seen, { date, time, ltp }) {
+  if (!(ltp > 0) || !inSession(time)) return seen;
+  if (seen?.date !== date) return { date, high: ltp, highAt: time, low: ltp, lowAt: time };
+  return {
+    ...seen,
+    ...(ltp > seen.high && { high: ltp, highAt: time }),
+    ...(ltp < seen.low && { low: ltp, lowAt: time }),
   };
-  return { highAt: pick('high', (a, b) => a >= b), lowAt: pick('low', (a, b) => a <= b) };
 }
 
-/** Loads the day's minute candles, again at most once a minute while the time of the high or low is unknown. */
-function refreshMinute(date, times) {
-  const known = minute?.date === date && times.highAt && times.lowAt;
-  if (known || minuteLoading || Date.now() - minuteFetchedAt < MINUTE_RETRY_MS) return;
+/**
+ * Today's session high and low and when each was made (ms), { high, highAt, low, lowAt }, from `day` (today as the
+ * feed gives it), `ticks` (seen) and `candles` (minute), the last two for day.date only. The higher high and the
+ * lower low win; when the ticks and the candles are level, the earlier time does (a candle's time is the start of
+ * its minute). Until the candles are in, the feed's high and low stand in, with the time of a tick in the session
+ * that reached them. The values are null while the session has none (before 9:15 AM).
+ */
+export function sessionExtremes(day, ticks, candles) {
+  ticks = ticks?.date === day.date ? ticks : null;
+  candles = candles?.date === day.date ? candles : null;
+  if (!candles) {
+    return {
+      high: day.high,
+      highAt: ticks && ticks.high >= day.high ? ticks.highAt : null,
+      low: day.low,
+      lowAt: ticks && ticks.low <= day.low ? ticks.lowAt : null,
+    };
+  }
+  const pick = (side, further) => {
+    const at = `${side}At`;
+    const best = [candles, ticks]
+      .filter((source) => source?.[side] != null)
+      .reduce(
+        (top, source) =>
+          !top || further(source[side], top[side]) || (source[side] === top[side] && source[at] < top[at])
+            ? source
+            : top,
+        null,
+      );
+    return { [side]: best?.[side] ?? null, [at]: best?.[at] ?? null };
+  };
+  return { ...pick('high', (a, b) => a > b), ...pick('low', (a, b) => a < b) };
+}
+
+/**
+ * Loads the day's minute candles when there are none for it yet, and again (at most once a minute) when the feed's
+ * high or low has gone past the session's and moved since the candles were asked for: one the ticks missed, e.g.
+ * while the feed was down. A feed high or low that hasn't moved since is the pre-open's, which doesn't count.
+ */
+function refreshMinute(day, session) {
+  const feed = minute?.date === day.date ? minute.feed : null;
+  const missed = (side, further) =>
+    day[side] > 0 && day[side] !== feed[side] && (session[side] === null || further(day[side], session[side]));
+  const stale = !feed || missed('high', (a, b) => a > b) || missed('low', (a, b) => a < b);
+  if (!stale || minuteLoading || Date.now() - minuteFetchedAt < MINUTE_RETRY_MS) return;
   minuteLoading = true;
   minuteFetchedAt = Date.now();
-  loadMinute(date)
+  const asked = { high: day.high, low: day.low };
+  loadMinute(day.date)
     .then((next) => {
-      minute = next;
+      minute = { ...next, feed: asked };
       pushTimer ??= setTimeout(push, PUSH_MS);
     })
     .catch((err) => console.error(`NIFTY 50 minute candles: ${err.message}`))
@@ -205,12 +239,12 @@ function refreshMinute(date, times) {
 function push() {
   pushTimer = null;
   if (!history || !today) return;
-  const times = extremeTimes(today.date);
-  refreshMinute(today.date, times);
+  const session = sessionExtremes(today, seen, minute);
+  refreshMinute(today, session);
   latest = {
     symbol: 'NIFTY 50',
     updatedAt: new Date(today.time).toISOString(),
-    ...analyseDaily(history.candles, { ...today, ...times }),
+    ...analyseDaily(history.candles, { ...today, ...session }),
   };
   for (const client of clients) send(client, 'daily', latest);
   updateStatus();
@@ -222,7 +256,7 @@ function setToday(next) {
   // A REST quote can be older than a tick that arrived while it was on its way
   if (today && next.time < today.time) return;
   today = next;
-  noteExtremes(next);
+  seen = noteSession(seen, next);
   pushTimer ??= setTimeout(push, PUSH_MS);
 }
 

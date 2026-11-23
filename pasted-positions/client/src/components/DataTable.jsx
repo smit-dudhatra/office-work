@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { downloadFile, formatCell, isSignColored, isSummable, roundTo, signClass, toCsv } from '../lib/columns.js';
 import { fillStyle } from '../lib/fills.js';
-import { expiryOrder, expiryValue, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions } from '../lib/positions.js';
+import { expiryOrder, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
-import { niftyRows } from '../lib/niftyNow.js';
+import { firstSold, niftyRows } from '../lib/niftyNow.js';
+import { simulate } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
 import { useLiveGreeks } from '../lib/useLiveGreeks.js';
 import { useLotSizes } from '../lib/useLotSizes.js';
@@ -12,6 +13,7 @@ import { useMargin } from '../lib/useMargin.js';
 import DeltaSummary from './DeltaSummary.jsx';
 import LotsTable from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
+import PnlSimulator from './PnlSimulator.jsx';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -237,20 +239,34 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
 
   // P&L if NIFTY expired at its LTP now: the nearest expiry's options at their expiry value, later ones at their
   // live LTP. { pnl, missing }: rows with no entry price (or, for a later expiry, no live price) are left out.
-  const expiry = useMemo(() => {
-    if (!deltas || !prices || niftyLtp === null) return { pnl: null, missing: 0 };
-    let pnl = null;
-    let missing = 0;
-    deltas.forEach((entry, i) => {
-      if (!entry) return;
-      const position = positions[i];
-      const settles = position.expiry === nearestExpiry;
-      const value = settles ? pnlAt(position, entry.buy, expiryValue(position, niftyLtp)) : entry.pnl;
-      if (value !== null) pnl = (pnl ?? 0) + value;
-      else if (settles || entry.priced) missing += 1;
-    });
-    return { pnl, missing };
-  }, [deltas, prices, positions, nearestExpiry, niftyLtp]);
+  const expiry = useMemo(
+    () =>
+      deltas && prices && niftyLtp !== null
+        ? settledPnl(positions, deltas, nearestExpiry, niftyLtp)
+        : { pnl: null, missing: 0 },
+    [deltas, prices, positions, nearestExpiry, niftyLtp],
+  );
+
+  // The same settlement at every NIFTY close from 1% below the lowest strike to 1% above the highest
+  const simulation = useMemo(
+    () =>
+      deltas && prices
+        ? { ...simulate(positions, deltas, nearestExpiry), nearestExpiry, expiries: expiries.length }
+        : null,
+    [deltas, prices, positions, nearestExpiry, expiries],
+  );
+
+  // SELL positions (flips included) with their live LTP, for the first CE / PE in the header and the JPEG
+  const sold = useMemo(
+    () =>
+      (positions ?? []).flatMap((position, i) =>
+        position && !deltas[i].buy
+          ? [{ expiry: position.expiry, strike: position.strike, type: position.type, ltp: deltas[i].ltp }]
+          : [],
+      ),
+    [positions, deltas],
+  );
+  const first = useMemo(() => firstSold(sold, niftyLtp), [sold, niftyLtp]);
 
   // Net delta of every position, whatever the filter
   const net = useMemo(() => {
@@ -262,6 +278,8 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       pnl: sumOf(entries, 'pnl'),
       expiryPnl: expiry.pnl,
       missingExpiry: expiry.missing,
+      breakeven: simulation?.breakeven ?? null,
+      first,
       spot: niftyLtp,
       nearestExpiry,
       expiries: expiries.length,
@@ -271,7 +289,7 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       buys: entries.filter((entry) => entry.buy).length,
       sells: entries.filter((entry) => !entry.buy).length,
     };
-  }, [deltas, prices, expiry, niftyLtp, nearestExpiry, expiries]);
+  }, [deltas, prices, expiry, simulation, first, niftyLtp, nearestExpiry, expiries]);
   // The oldest of the expiries' updates
   const updatedAt = expiries.map((expiry) => live.greeks[expiry]?.fetchedAt).filter(Boolean).sort()[0];
 
@@ -402,12 +420,6 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
         footer: line(total),
       });
     }
-    // SELL positions (flips included) with their live LTP, for the first CE / PE
-    const sold = (positions ?? []).flatMap((position, i) =>
-      position && !deltas[i].buy
-        ? [{ expiry: position.expiry, strike: position.strike, type: position.type, ltp: deltas[i].ltp }]
-        : [],
-    );
     below.push({
       rows: niftyRows(nifty, { sold }).map(([label, value]) => [{ text: label, bold: true }, { text: value }]),
     });
@@ -455,6 +467,7 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} />}
       {net && <MarginDetails margin={margin} />}
       {lotCounts && <LotsTable lots={lotCounts} />}
+      {simulation && <PnlSimulator simulation={simulation} ltp={niftyLtp} />}
 
       {notes.length > 0 && (
         <ul className="notes">

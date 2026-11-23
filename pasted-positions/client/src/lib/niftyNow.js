@@ -43,33 +43,58 @@ function madeAt(value, at) {
   return at ? `${points(value)} at ${clock.format(new Date(at))}` : points(value);
 }
 
-/** Of the `legs` of one expiry, the one of `type` (CE / PE) whose strike is nearest the LTP, either side. */
-function nearestLeg(legs, type, ltp) {
-  return legs
-    .filter((leg) => leg.type === type)
-    .reduce((best, leg) => (!best || Math.abs(leg.strike - ltp) < Math.abs(best.strike - ltp) ? leg : best), null);
+/**
+ * Of the `legs` of one expiry, the first one of `type` the market reaches: the lowest CE strike (NIFTY rising) or
+ * the highest PE strike (NIFTY falling), wherever the LTP is.
+ */
+function firstLeg(legs, type) {
+  const before = type === 'CE' ? (a, b) => a.strike < b.strike : (a, b) => a.strike > b.strike;
+  return legs.filter((leg) => leg.type === type).reduce((best, leg) => (!best || before(leg, best) ? leg : best), null);
 }
 
 /**
- * "24500 CE (+527.00) @ 45.20 LTP": the distance of the strike from the NIFTY LTP, positive out of the money
- * (a CE above the LTP, a PE below it) and negative in it, then the option's own LTP when it is known.
+ * The first CE and PE of the SELL positions `sold` ([{ expiry ('27OCT2026'), strike, type, ltp }]) at the NIFTY
+ * `ltp`: in the nearest expiry that has a sold option, the lowest SELL CE strike and the highest SELL PE strike, the
+ * first each way the market reaches. They stay put once crossed, so a crossed one shows ITM, however deep.
+ * Returns { expiry, CE, PE }, each the leg with `distance` (strike − LTP in points: positive above the LTP, negative
+ * below it, whatever the type), `percent` (distance ÷ LTP × 100) and `moneyness` ('OTM', 'ITM', or 'ATM' at the
+ * LTP to the paisa: a CE is out of the money above the LTP, a PE below it), or null when no option of that type is
+ * sold. Null when the LTP isn't known or nothing is sold. Shared by the header and the JPEG.
  */
-function firstAt(leg, ltp) {
+export function firstSold(sold, ltp) {
+  if (ltp === null || !sold.length) return null;
+  const expiry = sold.map((leg) => leg.expiry).sort((a, b) => expiryOrder(a) - expiryOrder(b))[0];
+  const legs = sold.filter((leg) => leg.expiry === expiry);
+  const first = (type) => {
+    const leg = firstLeg(legs, type);
+    if (!leg) return null;
+    const distance = leg.strike - ltp;
+    const side = roundTo(distance, 2);
+    const moneyness = side === 0 ? 'ATM' : (side > 0) === (type === 'CE') ? 'OTM' : 'ITM';
+    return { ...leg, distance, percent: (distance / ltp) * 100, moneyness };
+  };
+  return { expiry, CE: first('CE'), PE: first('PE') };
+}
+
+/**
+ * "24500 PE (-527.00, -2.11%) OTM @ 45.20 LTP": the strike's distance from the NIFTY LTP in points and as a % of it
+ * (negative below the LTP, positive above), whether it's out of or in the money, then the option's own LTP when it
+ * is known.
+ */
+function firstAt(leg) {
   if (!leg) return NONE;
-  const distance = leg.type === 'CE' ? leg.strike - ltp : ltp - leg.strike;
   const price = leg.ltp === null || leg.ltp === undefined ? '' : ` @ ${points(leg.ltp)} LTP`;
-  return `${leg.strike} ${leg.type} (${signed(distance)})${price}`;
+  return `${leg.strike} ${leg.type} (${signed(leg.distance)}, ${signed(leg.percent)}%) ${leg.moneyness}${price}`;
 }
 
 /**
  * [label, value] rows for a `daily` update from the server (null while there is none) at `now`.
- * The move is against the previous day's close. `sold` are the SELL positions, [{ expiry ('27OCT2026'), strike,
- * type, ltp }], for the first CE / PE: the sold strike nearest the LTP, in the nearest expiry that has one sold.
+ * The move is against the previous day's close. `sold` are the SELL positions, as firstSold takes them, for the
+ * first CE / PE.
  */
 export function niftyRows(daily, { sold = [], now = new Date() } = {}) {
   const ltp = daily?.ltp ?? null;
-  const expiry = sold.map((leg) => leg.expiry).sort((a, b) => expiryOrder(a) - expiryOrder(b))[0];
-  const legs = ltp === null ? [] : sold.filter((leg) => leg.expiry === expiry);
+  const first = firstSold(sold, ltp);
   const prevClose = daily?.prevDay?.close ?? null;
   const today = daily?.today ?? null;
   let niftyAt = NONE;
@@ -85,7 +110,7 @@ export function niftyRows(daily, { sold = [], now = new Date() } = {}) {
     ['Nifty Made High At', madeAt(today?.high, today?.highAt)],
     ['Nifty Made Low At', madeAt(today?.low, today?.lowAt)],
     ['Nifty Total Range Today', today ? points(today.high - today.low) : NONE],
-    ['First CE At', firstAt(nearestLeg(legs, 'CE', ltp), ltp)],
-    ['First PE At', firstAt(nearestLeg(legs, 'PE', ltp), ltp)],
+    ['First CE At', firstAt(first?.CE)],
+    ['First PE At', firstAt(first?.PE)],
   ];
 }

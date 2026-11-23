@@ -1,5 +1,6 @@
 import { formatCell, roundTo, signClass } from '../lib/columns.js';
 import { OTM_EXPIRY_VALUE, expiryLabel } from '../lib/positions.js';
+import { breakevenText, joinAnd, zoneText } from '../lib/simulator.js';
 
 const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const PERCENT = { type: 'number', decimals: 2, percent: true };
@@ -38,6 +39,82 @@ function expiryTitle(net) {
   );
 }
 
+/** The hover text of the breakeven: where it's a profit and where a loss, and what the percentages are. */
+function breakevenTitle(net, text) {
+  const { breakeven } = net;
+  const at = `At expiry${net.expiries > 1 ? ` (${expiryLabel(net.nearestExpiry)})` : ''}`;
+  if (!breakeven.points.length) return `${at}, ${text.none}.`;
+  const lines = [
+    `Where the expiry P&L turns between profit and loss (exact, not rounded to 50)`,
+    `${at}: profit ${joinAnd(breakeven.profit.map(zoneText))}; loss ${joinAnd(breakeven.loss.map(zoneText))}`,
+  ];
+  if (net.spot === null) lines.push('Waiting for the NIFTY 50 LTP for the percentages.');
+  else {
+    lines.push(`%: distance of each breakeven from the NIFTY 50 LTP (${formatCell(net.spot, TWO_DECIMALS)})`);
+    if (text.width) lines.push(`Range: (upper − lower breakeven) ÷ LTP`);
+  }
+  return lines.join('\n');
+}
+
+const STRIKE = { type: 'number', decimals: 0 };
+/** "+695.00", "-120.50": a figure with its sign. */
+const signedFigure = (value) => `${roundTo(value, 2) > 0 ? '+' : ''}${formatCell(value, TWO_DECIMALS)}`;
+
+/** The hover text of the first CE / PE: which option it is and how the distance is measured. */
+function firstTitle(type, net) {
+  if (!net.first) return 'Waiting for the NIFTY 50 LTP.';
+  return [
+    `The ${type === 'CE' ? 'lowest' : 'highest'} SELL ${type} strike (flips included) in the ` +
+      `${expiryLabel(net.first.expiry)} expiry: the first one NIFTY 50 reaches going ${type === 'CE' ? 'up' : 'down'}. ` +
+      'It stays on that strike once NIFTY crosses it, and shows ITM.',
+    `NIFTY 50 LTP: ${formatCell(net.spot, TWO_DECIMALS)}`,
+    'Distance: strike − LTP, negative below the LTP and positive above it; % = distance ÷ LTP',
+    `OTM / ITM: out of or in the money (a ${type} is out of it ${type === 'CE' ? 'above' : 'below'} the LTP), ` +
+      'green out of it and red in it',
+    'The price after @ is the option’s LTP.',
+  ].join('\n');
+}
+
+/** Green out of the money (safe for a seller), red in it, plain at the money. */
+const MONEYNESS_CLASS = { OTM: 'pos', ITM: 'neg', ATM: '' };
+
+/**
+ * First CE / PE: the lowest sold CE / highest sold PE strike, with its distance from the NIFTY LTP in points and as a % of it
+ * (negative below, positive above), OTM / ITM (green / red), and the option's LTP. The same as the JPEG's
+ * First CE At / First PE At.
+ */
+function FirstLeg({ type, net }) {
+  const leg = net.first?.[type] ?? null;
+  let value = '…'; // waiting for the NIFTY LTP
+  let sub = null;
+  if (net.first && !leg) {
+    value = '—';
+    sub = `no SELL ${type}`;
+  } else if (leg) {
+    value = `${formatCell(leg.strike, STRIKE)} ${type}`;
+    sub = (
+      <>
+        <span className={MONEYNESS_CLASS[leg.moneyness] || undefined}>
+          {signedFigure(leg.distance)} ({signedFigure(leg.percent)}%) {leg.moneyness}
+        </span>
+        {leg.ltp !== null && ` @ ${formatCell(leg.ltp, TWO_DECIMALS)}`}
+      </>
+    );
+  }
+  return (
+    <div>
+      <dt>
+        First {type}
+        {net.expiries > 1 && net.first && ` (${expiryLabel(net.first.expiry)})`}
+      </dt>
+      <dd className="has-tip" title={firstTitle(type, net)}>
+        {value}
+        {sub && <span className="delta-sub">{sub}</span>}
+      </dd>
+    </div>
+  );
+}
+
 function RefreshIcon() {
   return (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -72,8 +149,8 @@ function statusText({ status, message, source }, updatedAt) {
 
 /**
  * Live P&L, margin and net delta of the pasted positions, with the live-data status.
- * `net` is { qty, lots, pnl, hasPrices, missing, missingPnl, buys, sells } over all rows; qty / lots / pnl
- * are null until greeks and prices arrive. Delta follows the greeks poll; LTP and P&L tick with the live feed.
+ * `net` is { qty, lots, pnl, hasPrices, missing, missingPnl, buys, sells, breakeven, … } over all rows; qty / lots /
+ * pnl are null until greeks and prices arrive, and breakeven (from simulate()) is null without an entry price. Delta follows the greeks poll; LTP and P&L tick with the live feed.
  * `margin` comes from useMargin.
  */
 export default function DeltaSummary({ net, live, updatedAt, margin }) {
@@ -84,6 +161,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
   // The last margin stays on screen, dimmed, while the next one loads or the server can't be reached
   const marginClass = final === null ? undefined : stale ? 'has-tip is-stale' : 'has-tip';
   const returnOnMargin = net.pnl !== null && final > 0 ? (net.pnl / final) * 100 : null;
+  const breakeven = net.hasPrices && net.breakeven ? breakevenText(net.breakeven, net.spot) : null;
   return (
     <section className="delta-summary" aria-label="Position P&L, margin and delta">
       <dl className="delta-figures">
@@ -108,6 +186,23 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
             </dd>
           </div>
         )}
+        {breakeven && (
+          <div>
+            <dt>
+              Breakeven
+              {net.expiries > 1 && ` (${expiryLabel(net.nearestExpiry)})`}
+            </dt>
+            <dd className="has-tip" title={breakevenTitle(net, breakeven)}>
+              {breakeven.value}
+              <span className="delta-sub">
+                {breakeven.none ||
+                  [breakeven.percents, breakeven.width && `range ${breakeven.width}`].filter(Boolean).join(' · ') ||
+                  '…'}
+              </span>
+            </dd>
+          </div>
+        )}
+        {net.sells > 0 && ['CE', 'PE'].map((type) => <FirstLeg key={type} type={type} net={net} />)}
         <div>
           <dt className="margin-label">
             Margin (NRML)
