@@ -3,8 +3,27 @@ import DailyAnalysis from './components/DailyAnalysis.jsx';
 import DataTable from './components/DataTable.jsx';
 import Dropzone from './components/Dropzone.jsx';
 import LoginBanner from './components/LoginBanner.jsx';
-import { parseFile, parseText } from './lib/api.js';
+import WorkbookPath from './components/WorkbookPath.jsx';
+import { parseFile, parseText, readWorkbookSheet } from './lib/api.js';
 import { useLiveDaily } from './lib/useLiveDaily.js';
+
+// A sheet opened by path is read again this long after the last read finished, or twice as long as that read took
+// if longer, so a slow read (many conditional-formatting colours) doesn't keep Excel busy
+const FOLLOW_MS = 2000;
+const AUTO_KEY = 'workbook-auto-refresh';
+
+function readAuto() {
+  try {
+    return localStorage.getItem(AUTO_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/** How a read of a linked workbook went, from its `source`. */
+function linkStatus(source) {
+  return { state: source.via, readAt: source.readAt, modifiedAt: source.modifiedAt ?? null };
+}
 
 function isEditable(target) {
   return target instanceof Element && Boolean(target.closest('input, textarea, select, [contenteditable]'));
@@ -43,7 +62,7 @@ function exportName(result, sheet) {
     base = `pasted-positions-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
   } else {
     base = result.source.name.replace(/\.[^.]+$/, '');
-    if (result.sheets.length > 1) base += `-${sheet.name}`;
+    if (result.sheets.length > 1 || result.source.kind === 'path') base += `-${sheet.name}`;
   }
   return base.replace(/[\\/:*?"<>|]+/g, '-');
 }
@@ -55,11 +74,19 @@ export default function App() {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
   const latestRequest = useRef(0);
+  // The workbook sheet the table follows ({ path, sheet }), when it was opened by path, and how its last read went
+  const [link, setLink] = useState(null);
+  const [status, setStatus] = useState(null);
+  const [auto, setAuto] = useState(readAuto);
+  const [reloads, setReloads] = useState(0);
+  const reloadNow = useRef(false);
+  const token = useRef(null);
   // NIFTY 50, tick by tick: the daily analysis card, and the expiry P&L of the positions
   const daily = useLiveDaily();
 
-  // Only the most recent paste/drop wins if several are in flight
-  const run = useCallback(async (request) => {
+  // Only the most recent paste/drop/open wins if several are in flight. `follow` is the { path, sheet } of a sheet
+  // opened by path, which is then read again for changes; anything else stops that.
+  const run = useCallback(async (request, follow = null) => {
     const id = ++latestRequest.current;
     setBusy(true);
     setError('');
@@ -68,6 +95,9 @@ export default function App() {
       if (id !== latestRequest.current) return;
       setResult({ ...data, id, receivedAt: new Date() });
       setSheetIndex(0);
+      setLink(follow);
+      token.current = data.token ?? null;
+      setStatus(follow ? linkStatus(data.source) : null);
     } catch (err) {
       if (id === latestRequest.current) setError(err.message);
     } finally {
@@ -77,6 +107,68 @@ export default function App() {
 
   const handleText = useCallback((text, html) => run(() => parseText(text, html)), [run]);
   const handleFile = useCallback((file) => run(() => parseFile(file)), [run]);
+  const openSheet = useCallback(
+    (path, sheet) => run(() => readWorkbookSheet(path, sheet), { path, sheet }),
+    [run],
+  );
+
+  // A sheet opened by path follows the workbook: read again every few seconds (with auto-refresh) or on Reload. An
+  // unchanged sheet costs nothing; a changed one replaces the table's data in place, so its sort, filter and open
+  // panels stay. A busy Excel or a failed read keeps the last data and says why.
+  const resultId = result?.id;
+  useEffect(() => {
+    if (!link) return undefined;
+    const controller = new AbortController();
+    let timer = null;
+
+    async function check(manual) {
+      const started = performance.now();
+      if (manual) setStatus((prev) => ({ ...prev, reloading: true }));
+      try {
+        const data = await readWorkbookSheet(link.path, link.sheet, token.current, controller.signal);
+        if (controller.signal.aborted) return;
+        token.current = data.token;
+        setStatus(linkStatus(data.source));
+        if (!data.unchanged) {
+          setResult((prev) => (prev?.id === resultId ? { ...prev, source: data.source, sheets: data.sheets } : prev));
+        }
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setStatus((prev) => ({
+          ...prev,
+          state: err.busy ? 'busy' : 'error',
+          message: err.message,
+          reloading: false,
+        }));
+      }
+      if (auto) timer = setTimeout(() => check(false), Math.max(FOLLOW_MS, 2 * (performance.now() - started)));
+    }
+
+    if (reloadNow.current) {
+      reloadNow.current = false;
+      check(true);
+    } else if (auto) {
+      timer = setTimeout(() => check(false), FOLLOW_MS);
+    }
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [link, auto, reloads, resultId]);
+
+  const reload = useCallback(() => {
+    reloadNow.current = true;
+    setReloads((n) => n + 1);
+  }, []);
+
+  const changeAuto = useCallback((next) => {
+    setAuto(next);
+    try {
+      localStorage.setItem(AUTO_KEY, String(next));
+    } catch {
+      // Not remembered in a private window
+    }
+  }, []);
 
   // Ctrl+V anywhere on the page (except inside the filter box)
   useEffect(() => {
@@ -160,20 +252,24 @@ export default function App() {
     setBusy(false);
     setResult(null);
     setError('');
+    setLink(null);
+    setStatus(null);
   }
 
   const sheet = result?.sheets[sheetIndex];
-  const title = result
-    ? result.source.kind === 'paste'
-      ? `Pasted at ${timeLabel(result.receivedAt)}`
-      : result.source.name
-    : '';
+  let title = '';
+  if (result?.source.kind === 'paste') title = `Pasted at ${timeLabel(result.receivedAt)}`;
+  else if (result?.source.kind === 'path') title = `${result.source.name} › ${result.source.sheet}`;
+  else if (result) title = result.source.name;
 
   return (
     <div className="page">
       <header className="page-header">
         <h1>Pasted Positions</h1>
-        <p>Paste a block of cells copied from Excel or a web page, or drop a spreadsheet, to see it as a table.</p>
+        <p>
+          Paste a block of cells copied from Excel or a web page, drop a spreadsheet, or open one by its path, to see
+          it as a table.
+        </p>
       </header>
 
       <LoginBanner />
@@ -184,6 +280,16 @@ export default function App() {
         busy={busy}
         onFile={handleFile}
         onPasteClick={pasteFromClipboard}
+      />
+
+      <WorkbookPath
+        busy={busy}
+        link={link}
+        status={status}
+        auto={auto}
+        onAutoChange={changeAuto}
+        onOpen={openSheet}
+        onReload={reload}
       />
 
       {error && (

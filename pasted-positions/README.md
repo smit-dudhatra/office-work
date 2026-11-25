@@ -16,6 +16,12 @@ The API restarts when a file in `server/` changes, and the terminal says which o
 doesn't watch `node_modules`, so restart `npm run dev` after an `npm install`. While it restarts, the UI's dev proxy
 logs `http proxy error … ECONNRESET` / `ECONNREFUSED` for the requests it cut off; that is expected. The live
 streams reconnect by themselves, and the margin and lot sizes are asked for again every 3 seconds until the API is back.
+The Angel One login survives the restart (see [Data sources](#data-sources)).
+
+The PowerShell scripts are in `powershell/`, outside `server/` on purpose: on Windows with last-access time updates
+on (`fsutil behavior query disablelastaccess`), merely running a script updates its access time, which the watcher
+counts as a change, so every Excel read or *Browse…* restarted the API. A change to one is picked up when its
+PowerShell process next starts (the Excel reader's after 2 idle minutes or a restart of the API).
 
 Production-style (one port):
 
@@ -28,6 +34,8 @@ npm start            # http://localhost:5050
 
 - **Paste**: press `Ctrl+V` anywhere on the page, or click *Paste from clipboard*.
 - **File**: drag a `.xlsx / .xls / .xlsm / .xlsb / .ods / .csv / .tsv / .txt` file (max 10 MB) onto the page, or click *Browse file*. Each sheet of a workbook gets its own tab.
+- **Path**: paste a file's full path into *Excel file path* (or pick the file with *Browse…*) and press *Open*, then
+  choose the sheet to scan. The table follows that sheet as it changes (see [Excel file by path](#excel-file-by-path)).
 - Click a column header to sort (ascending → descending → off). The filter box matches rows containing all of the words you type.
 - **Export CSV** downloads the rows currently shown (filtered and sorted).
 - **Export JPEG** downloads a picture of the table as pasted: the pasted columns in their order, every row in pasted
@@ -48,6 +56,41 @@ npm start            # http://localhost:5050
   the breakeven's are. *OTM* / *ITM* says whether the option is out of or in the money (a CE is out of it above the
   LTP, a PE below). The option's LTP is left off until the live feed has it. The header shows the same (see
   [First CE / PE](#first-ce--pe)).
+
+## Excel file by path
+
+*Excel file path* opens a spreadsheet on the computer running the server by its full path, e.g.
+`D:\trades\positions.xlsx` (Explorer's *Copy as path* quotes are fine), and lists its sheets, hidden ones marked.
+**Browse…** picks the file in the Windows *Open* dialog instead and puts its path in the box, ready to *Open*. The
+dialog opens on the computer running the server (on top of other windows; click it to type), in the folder of the
+path already in the box. A browser's own file picker can't be used for this: it never tells the page where the file
+is, so the drop area's *Browse file* stays a one-time load of a copy.
+Choose the sheet to scan; it is read as a dropped file's sheet is (same header detection, numbers, colours and
+notes), and everything else on the page works on it the same way.
+
+- **Open in Excel**: while the workbook is open in Excel, the sheet is read from Excel itself: what's on screen,
+  edits not yet saved and live formula values included, with the colours conditional formatting gives (a BUY row
+  coloured yellow by a rule counts as yellow). Any Excel window counts; nothing is ever opened or started.
+- **Not open**: the saved file is read instead (up to 50 MB), as a dropped file is.
+- The status line under it says which: *Live from Excel* or *Saved file*, and when it was last checked.
+- **Auto-refresh** (on by default, remembered in this browser) checks the sheet every 2 seconds, or twice as long as
+  a read takes when that's slower, and updates the table only when something changed, keeping its sort, filter and
+  open panels. Sides flipped by hand stay until a position changes (a row added, removed or edited). **Reload** checks
+  now. Closing the workbook in Excel switches to the saved file; opening it switches back.
+- While a cell is being edited in Excel (or a dialog is open), Excel doesn't answer: the table keeps its last data
+  and the status says so until Excel is free. A first read then shows the saved file.
+- The path and sheet are remembered in this browser: next time *Open* goes straight to the same sheet. A workbook
+  with a single visible sheet opens it straight away.
+- Only from the computer running the server (other computers get a 403), since it reads that computer's files.
+
+How it reads Excel: `powershell/excel.ps1` runs in Windows PowerShell and finds the workbook in Windows' Running Object
+Table by its path (a OneDrive / SharePoint workbook, whose address is a web one, by its file name when only one
+matches). It exports the used range in one call (Excel's XML Spreadsheet format), which SheetJS reads, and asks Excel
+for the colour shown by each cell with conditional formatting. Excel takes ~20 ms per colour query, so cells are
+grouped where they match, the colours are reused while the sheet is unchanged, and the queries stop after 3 seconds
+(a note then says some colours are missing). An unchanged sheet takes ~0.3 s to check (500 rows × 21 columns).
+The PowerShell process starts with the first read (a few seconds) and exits after 2 minutes without one. Reading
+from Excel needs Windows; elsewhere, or if PowerShell can't start, the saved file is read and a note says why.
 
 ## What the parser does
 
@@ -296,8 +339,11 @@ Angel One credentials are read from this folder's `.env`, else from the one in t
 Python scripts): `ANGEL_API_KEY`, `ANGEL_CLIENT_CODE`, `ANGEL_PIN` and, optionally, `ANGEL_TOTP_SECRET`.
 With the secret, the server logs in by itself. Without it, a banner at the top of the page asks for the current
 six-digit TOTP (one login serves the daily analysis, the positions and the live feed), and the login only works
-from the computer running the server. The session lasts until Angel expires it, or until the server restarts
-(`npm run dev` restarts it whenever a server file changes).
+from the computer running the server. The session lasts until Angel expires it (the token's own expiry, else
+midnight IST), across restarts of the server: it is saved in `.angel-session.json` in this folder (git-ignored) and
+picked up again on the next start, unless it has expired or `ANGEL_CLIENT_CODE` has changed. The file is deleted as
+soon as Angel rejects the session. Keep it private: until it expires, the token works with Angel's whole API, orders
+included (this app only reads market data); delete the file to log out.
 `ANGEL_GREEKS_POLL_SECONDS` changes the 3-second interval.
 
 ## API
@@ -306,6 +352,9 @@ from the computer running the server. The session lasts until Angel expires it, 
 | --- | --- | --- | --- |
 | POST | `/api/parse/text` | JSON `{ text, html? }` | `{ source, sheets: [{ name, columns, rows, notes, fills?, headerFills? }] }` |
 | POST | `/api/parse/file` | multipart, field `file` | same |
+| POST | `/api/workbook/sheets` | JSON `{ path }` | `{ path, name, via: 'excel' \| 'file', sheets: [{ name, hidden }], notes }` |
+| POST | `/api/workbook/browse` | JSON `{ start? }` (the path in the box) | `{ path }` once a file is chosen in the Windows *Open* dialog, or `{ cancelled: true }`; a 409 while the dialog is already showing |
+| POST | `/api/workbook/read` | JSON `{ path, sheet, since? }` | `{ source, token, sheets: [table] }`, or `{ source, token, unchanged: true }` when the sheet is as it was at `since` (an earlier `token`). `source` = `{ kind: 'path', path, name, sheet, via: 'excel' \| 'file', readAt, modifiedAt? }`. While Excel is busy, a read with `since` is a 409 `{ error, busy: true }` |
 | GET | `/api/greeks/stream?expiries=27OCT2026&quotes=27OCT2026:22050PE` | — | server-sent events: `status` `{ state, message, source, angelLogin }` (greeks), `feed` `{ state, message }` (WebSocket), `greeks` `{ expiry, fetchedAt, strikes: { '22050PE': { delta, iv } } }`, `ltps` `{ expiry, ltps: { '22050PE': price \| null } }` (changed strikes only) |
 | GET | `/api/daily/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `daily` `{ symbol, updatedAt, date, ltp, today: { open, high, low, highAt, lowAt }, prevDay, prevWeek, prevGreen, prevRed, allTimeHigh, low52Week, ema }` |
 | POST | `/api/margin` | JSON `{ positions: [{ expiry: '27OCT2026', strike, type: 'CE' \| 'PE', quantity, buy }] }` | `{ source: 'upstox' \| 'angel' \| null, final, required, benefit, span, exposure, premium, legs, missing, skipped: [{ source, reason }], at }` (`final` is after the margin benefit; `source` is null when every position is offset). More than 50 legs is a 400, Angel One not logged in for 21–50 legs a 503 |
@@ -319,4 +368,5 @@ and low were made (ms since 1970, null when not known yet).
 `'#RRGGBB'` or `null`. `headerFills` (one entry per column, same format) is only present when some header cell has
 a colour.
 
-Errors come back as `{ error }` with status 400.
+Errors come back as `{ error }` with status 400. The `/api/workbook` endpoints answer only requests from this
+computer.

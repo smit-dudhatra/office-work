@@ -25,6 +25,7 @@ const DELTA_COLUMNS = [
   { key: 'lots', label: 'Delta (lots)', type: 'number', decimals: 2 },
 ];
 const PNL_COLUMN = { key: 'pnl', label: 'Live P&L', type: 'number', decimals: 2 };
+const NO_FLIPS = new Set();
 
 function isEmpty(value) {
   return value === null || value === '';
@@ -154,7 +155,15 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
   useLoginReport('positions', live);
   const lotSizes = useLotSizes(expiries);
   const liveColumns = useMemo(() => (prices ? [...DELTA_COLUMNS, PNL_COLUMN] : DELTA_COLUMNS), [prices]);
-  const [flipped, setFlipped] = useState(() => new Set()); // row numbers whose side was changed by hand
+  // Row numbers whose side was changed by hand. A sheet opened by path is read again as it changes: the flips last
+  // while the positions stay the same (prices may move), and are dropped once a row is added, removed or edited, so
+  // a flip never lands on another row.
+  const flipKey = useMemo(
+    () => JSON.stringify(positions?.map((p) => p && [p.expiry, p.strike, p.type, p.quantity, p.buy]) ?? null),
+    [positions],
+  );
+  const [flips, setFlips] = useState(() => ({ key: flipKey, rows: NO_FLIPS }));
+  const flipped = flips.key === flipKey ? flips.rows : NO_FLIPS;
 
   // Margin of every position with the side it shows (flips included), whatever the filter
   const marginPositions = useMemo(
@@ -294,10 +303,10 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
   const updatedAt = expiries.map((expiry) => live.greeks[expiry]?.fetchedAt).filter(Boolean).sort()[0];
 
   function flipSide(n) {
-    setFlipped((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(n)) next.add(n);
-      return next;
+    setFlips((prev) => {
+      const rows = new Set(prev.key === flipKey ? prev.rows : NO_FLIPS);
+      if (!rows.delete(n)) rows.add(n);
+      return { key: flipKey, rows };
     });
   }
 

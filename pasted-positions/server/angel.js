@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Angel One SmartAPI, market data only: login, option greeks, quotes and daily candles. Nothing here places orders.
 // Credentials come from the environment: ANGEL_API_KEY, ANGEL_CLIENT_CODE, ANGEL_PIN and, optionally,
@@ -31,7 +34,15 @@ export class AngelError extends Error {
   }
 }
 
+// The session is saved here so a restart of the server (`npm run dev` restarts it whenever a server file changes)
+// doesn't ask for the TOTP again. Outside server/, which `npm run dev` watches. Git-ignored: the token works with
+// Angel's whole API until it expires.
+const SESSION_FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.angel-session.json');
+// When the token says nothing about its expiry: Angel's sessions end with the day (IST)
+const IST_OFFSET_MS = 5.5 * 3600_000;
+
 let session = null; // { jwt, refreshToken, feedToken }
+let savedChecked = false;
 // A rejected automatic login is not retried, so a wrong TOTP secret can't lock the account
 let autoLoginFailed = false;
 
@@ -119,7 +130,58 @@ export function totpCode(secret, now = Date.now()) {
   return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 }
 
+/** When the JWT stops working (ms since 1970): its `exp`, else the next midnight IST. */
+function expiryOf(jwt) {
+  try {
+    const { exp } = JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'));
+    if (Number.isFinite(exp)) return exp * 1000;
+  } catch {
+    // Not a readable JWT
+  }
+  const day = 24 * 3600_000;
+  return Math.floor((Date.now() + IST_OFFSET_MS) / day) * day + day - IST_OFFSET_MS;
+}
+
+/** Keep the session for the next start of the server; null forgets it. */
+function setSession(next) {
+  session = next;
+  try {
+    if (!next) {
+      fs.rmSync(SESSION_FILE, { force: true });
+      return;
+    }
+    const saved = { clientCode: credentials().clientCode, expiresAt: expiryOf(next.jwt), ...next };
+    fs.writeFileSync(SESSION_FILE, JSON.stringify(saved), { mode: 0o600 });
+  } catch (err) {
+    console.warn(`Could not save the Angel One session: ${err.message}`);
+  }
+}
+
+/** The session saved by an earlier start of the server, when it is for this account and hasn't expired. */
+function savedSession() {
+  let saved;
+  try {
+    saved = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+  const { clientCode, expiresAt, jwt, refreshToken, feedToken } = saved ?? {};
+  if (!jwt || clientCode !== credentials().clientCode || !(expiresAt > Date.now())) {
+    fs.rmSync(SESSION_FILE, { force: true });
+    return null;
+  }
+  return { jwt, refreshToken, feedToken };
+}
+
+/** Picks up the saved session on first use: .env (whose client code it must match) is loaded after this module. */
+function restore() {
+  if (savedChecked) return;
+  savedChecked = true;
+  session ??= savedSession();
+}
+
 export function angelStatus() {
+  restore();
   const { apiKey, clientCode, pin, totpSecret } = credentials();
   return {
     configured: Boolean(apiKey && clientCode && pin),
@@ -139,7 +201,7 @@ export async function login(totp) {
 
   const data = await post(ROUTES.login, { clientcode: clientCode, password: pin, totp: code });
   if (!data?.jwtToken) throw new AngelError('Angel One login returned no session.', 'LOGIN');
-  session = { jwt: data.jwtToken, refreshToken: data.refreshToken, feedToken: data.feedToken };
+  setSession({ jwt: data.jwtToken, refreshToken: data.refreshToken, feedToken: data.feedToken });
   autoLoginFailed = false;
 }
 
@@ -148,6 +210,7 @@ function needsLogin(message = 'Log in to Angel One with your TOTP to get live da
 }
 
 async function ensureSession() {
+  restore();
   if (session) return;
   if (!angelStatus().autoLogin) throw needsLogin();
   try {
@@ -163,14 +226,14 @@ async function renewSession() {
   try {
     const data = await post(ROUTES.refresh, { refreshToken: session.refreshToken }, session.jwt);
     if (!data?.jwtToken) throw new AngelError('No token', 'LOGIN');
-    session = {
+    setSession({
       jwt: data.jwtToken,
       refreshToken: data.refreshToken ?? session.refreshToken,
       feedToken: data.feedToken ?? session.feedToken,
-    };
+    });
   } catch (err) {
     if (err.code === 'NETWORK') throw err;
-    session = null;
+    setSession(null);
     await ensureSession();
   }
 }

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import * as XLSX from 'xlsx';
-import { htmlFills, sheetFills, workbookPalette } from './fills.js';
+import { htmlFills, sheetFills, workbookPalette, xmlSheetFills } from './fills.js';
 
 /** Raised for bad input; the server turns it into a 400 with the message. */
 export class ParseError extends Error {}
@@ -8,6 +8,10 @@ export class ParseError extends Error {}
 export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xlsm', '.xlsb', '.xls', '.ods', '.csv', '.tsv', '.txt'];
 const TEXT_EXTENSIONS = new Set(['.csv', '.tsv', '.txt']);
 
+// Dates in Excel's default short date format (number format 14, which follows the computer's locale) are shown so
+const DATE_NF = 'dd-mmm-yyyy';
+// How SheetJS names format 14 when Excel's XML export calls it "Short Date"
+const SHORT_DATE_NF = 'm/d/yy';
 const MAX_DECIMALS = 4;
 // Placeholders brokers use for "no value": -, --, —, NA, N/A
 const BLANKISH_RE = /^(?:[-–—]+|n\/?a)$/i;
@@ -39,37 +43,95 @@ export function parseText(text, html) {
 
 /** Parse an uploaded spreadsheet / CSV. Every non-empty sheet becomes a table. */
 export function parseFile(buffer, filename) {
-  const ext = path.extname(filename).toLowerCase();
-  if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-    throw new ParseError(`Unsupported file type "${ext || filename}". Use ${ACCEPTED_EXTENSIONS.join(', ')}.`);
-  }
-
   let sheets;
-  if (TEXT_EXTENSIONS.has(ext)) {
-    const table = normalizeTable(splitDelimited(decodeText(buffer)), path.basename(filename, ext));
+  if (isTextFile(filename)) {
+    const table = textTable(buffer, filename);
     sheets = table ? [table] : [];
   } else {
-    let workbook;
-    try {
-      // cellStyles gives each cell's fill; bookFiles keeps styles.xml for the fills SheetJS can't resolve
-      workbook = XLSX.read(buffer, {
-        type: 'buffer', cellDates: true, dateNF: 'dd-mmm-yyyy', cellStyles: true, bookFiles: true,
-      });
-    } catch {
-      throw new ParseError('Could not read this file as a spreadsheet. Is it password-protected or corrupted?');
-    }
+    const workbook = readWorkbook(buffer);
     const palette = workbookPalette(workbook);
-    sheets = workbook.SheetNames
-      .map((name) => {
-        const sheet = workbook.Sheets[name];
-        const { grid, rowNumbers, range } = readSheet(sheet);
-        return normalizeTable(grid, name, range && sheetFills(sheet, rowNumbers, range, palette));
-      })
-      .filter(Boolean);
+    sheets = workbook.SheetNames.map((name) => workbookTable(workbook, name, palette)).filter(Boolean);
   }
 
   if (!sheets.length) throw new ParseError('No table data found in this file.');
   return { source: { kind: 'file', name: filename }, sheets };
+}
+
+/** The sheets of a spreadsheet file, [{ name, hidden }], without reading their cells. A CSV is one sheet. */
+export function fileSheets(buffer, filename) {
+  if (isTextFile(filename)) return [{ name: textSheetName(filename), hidden: false }];
+  const workbook = readWorkbook(buffer, { sheets: [] });
+  const hidden = new Map((workbook.Workbook?.Sheets ?? []).map((sheet) => [sheet.name, Boolean(sheet.Hidden)]));
+  return workbook.SheetNames.map((name) => ({ name, hidden: hidden.get(name) ?? false }));
+}
+
+/**
+ * One sheet of a spreadsheet file as a table, read as parseFile reads every sheet (a CSV has just the one).
+ * Null when the sheet has no data rows.
+ */
+export function parseFileSheet(buffer, filename, sheetName) {
+  if (isTextFile(filename)) return textTable(buffer, filename);
+  const workbook = readWorkbook(buffer, { sheets: [sheetName] });
+  if (!workbook.Sheets[sheetName]) {
+    throw new ParseError(`There is no sheet "${sheetName}" in ${path.basename(filename)}. Choose another sheet.`);
+  }
+  return workbookTable(workbook, sheetName, workbookPalette(workbook));
+}
+
+/**
+ * A sheet as Excel exports it in XML Spreadsheet 2003 (Range.Value(11)): the values Excel holds now, read as a file's
+ * are. `cf` is the colour conditional formatting gives some cells ({ blocks, top, left }, see xmlSheetFills).
+ * Null when the sheet has no data rows.
+ */
+export function parseExcelXml(xml, name, cf) {
+  let sheet;
+  try {
+    // Dates stay serial numbers here, so the ones in the default short date can be shown as in a file
+    const workbook = XLSX.read(xml.replace(/^﻿/, ''), { type: 'string', cellNF: true });
+    sheet = workbook.Sheets[workbook.SheetNames[0]];
+  } catch {
+    throw new ParseError('Could not read the sheet Excel sent.');
+  }
+  for (const [key, cell] of Object.entries(sheet)) {
+    if (key[0] !== '!' && cell.t === 'n' && cell.z === SHORT_DATE_NF) cell.w = XLSX.SSF.format(DATE_NF, cell.v);
+  }
+  const { grid, rowNumbers, range } = readSheet(sheet);
+  return normalizeTable(grid, name, range && xmlSheetFills(xml, rowNumbers, range, cf));
+}
+
+// ------------------------------------------------------------- file readers
+
+function isTextFile(filename) {
+  const ext = path.extname(filename).toLowerCase();
+  if (!ACCEPTED_EXTENSIONS.includes(ext)) {
+    throw new ParseError(`Unsupported file type "${ext || filename}". Use ${ACCEPTED_EXTENSIONS.join(', ')}.`);
+  }
+  return TEXT_EXTENSIONS.has(ext);
+}
+
+function textSheetName(filename) {
+  return path.basename(filename, path.extname(filename));
+}
+
+function textTable(buffer, filename) {
+  return normalizeTable(splitDelimited(decodeText(buffer)), textSheetName(filename));
+}
+
+function readWorkbook(buffer, options = {}) {
+  try {
+    // cellStyles gives each cell's fill; bookFiles keeps styles.xml for the fills SheetJS can't resolve
+    return XLSX.read(buffer, {
+      type: 'buffer', cellDates: true, dateNF: DATE_NF, cellStyles: true, bookFiles: true, ...options,
+    });
+  } catch {
+    throw new ParseError('Could not read this file as a spreadsheet. Is it password-protected or corrupted?');
+  }
+}
+
+function workbookTable(workbook, name, palette) {
+  const sheet = workbook.Sheets[name];
+  const { grid, rowNumbers, range } = readSheet(sheet);
+  return normalizeTable(grid, name, range && sheetFills(sheet, rowNumbers, range, palette));
 }
 
 // ------------------------------------------------------------- grid builders

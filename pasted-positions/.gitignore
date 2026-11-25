@@ -1,3 +1,5 @@
 node_modules/
 dist/
 .env
+# The saved Angel One session (server/angel.js): it works with the whole API until it expires
+.angel-session.json

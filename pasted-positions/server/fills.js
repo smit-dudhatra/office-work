@@ -150,6 +150,106 @@ export function sheetFills(sheet, rowNumbers, range, palette) {
   return found ? fills : null;
 }
 
+// ------------------------------------------- Excel's XML Spreadsheet export
+
+const XML_ATTR_RE = /([\w:]+)="([^"]*)"/g;
+
+/** Attributes of an XML tag, without the ss: prefix. */
+function xmlAttributes(source) {
+  return Object.fromEntries(
+    [...source.matchAll(XML_ATTR_RE)].map(([, name, value]) => [name.replace(/^ss:/, ''), decodeEntities(value)]),
+  );
+}
+
+/** The fill of each style ID: its own <Interior>, else its parent style's, else the Default style's. */
+function xmlStyleFills(xml) {
+  const own = new Map();
+  const parents = new Map();
+  for (const [, attrs, body = ''] of xml.matchAll(/<Style\b([^>]*?)(?:\/>|>([\s\S]*?)<\/Style>)/g)) {
+    const { ID: id, Parent: parent } = xmlAttributes(attrs);
+    if (!id) continue;
+    if (parent) parents.set(id, parent);
+    const interior = body.match(/<Interior\b([^>]*?)\/?>/);
+    if (interior) {
+      const { Color: color, Pattern: pattern } = xmlAttributes(interior[1]);
+      own.set(id, pattern === 'Solid' && color ? fromHex(color) : null);
+    }
+  }
+  return function fillOf(id, depth = 0) {
+    if (own.has(id)) return own.get(id);
+    if (depth > 20) return null;
+    if (parents.has(id)) return fillOf(parents.get(id), depth + 1);
+    return id === 'Default' ? null : fillOf('Default', depth + 1);
+  };
+}
+
+/**
+ * Fills for the grid read from Excel's XML export of a sheet (see sheetFills): a cell's own style, else its row's,
+ * else its column's. `cf` = { blocks, top, left } overrides that for the cells with conditional formatting: blocks
+ * [row0, col0, row1, col1, 'RRGGBB' or null] in sheet rows and columns (from 1), whose first cell is at `top`, `left`
+ * in the export. Null when no cell has a fill.
+ */
+export function xmlSheetFills(xml, rowNumbers, range, cf) {
+  const fillOf = xmlStyleFills(xml);
+  const table = xml.match(/<Table\b[\s\S]*?<\/Table>/)?.[0] ?? '';
+  const columnStyles = new Map();
+  const rowStyles = new Map();
+  const cellStyles = new Map();
+  // 1-based positions, as the export counts them; a Span repeats a row or column, MergeAcross / MergeDown a cell
+  let nextColumn = 1;
+  let nextRow = 1;
+  let row = 0;
+  let nextCell = 1;
+  for (const [, tag, attrs] of table.matchAll(/<(Column|Row|Cell)\b([^>]*?)\/?>/g)) {
+    const a = xmlAttributes(attrs);
+    if (tag === 'Column') {
+      const column = a.Index ? Number(a.Index) : nextColumn;
+      const span = Number(a.Span ?? 0);
+      if (a.StyleID) for (let k = 0; k <= span; k++) columnStyles.set(column - 1 + k, a.StyleID);
+      nextColumn = column + span + 1;
+    } else if (tag === 'Row') {
+      row = a.Index ? Number(a.Index) : nextRow;
+      const span = Number(a.Span ?? 0);
+      if (a.StyleID) for (let k = 0; k <= span; k++) rowStyles.set(row - 1 + k, a.StyleID);
+      nextRow = row + span + 1;
+      nextCell = 1;
+    } else {
+      const cell = a.Index ? Number(a.Index) : nextCell;
+      const across = Number(a.MergeAcross ?? 0);
+      const down = Number(a.MergeDown ?? 0);
+      if (a.StyleID) {
+        for (let dr = 0; dr <= down; dr++) {
+          for (let dc = 0; dc <= across; dc++) cellStyles.set(`${row - 1 + dr},${cell - 1 + dc}`, a.StyleID);
+        }
+      }
+      nextCell = cell + across + 1;
+    }
+  }
+
+  const overrides = new Map();
+  for (const [r0, c0, r1, c1, hex] of cf?.blocks ?? []) {
+    const fill = hex ? fromHex(hex) : null;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) overrides.set(`${r - cf.top},${c - cf.left}`, fill);
+    }
+  }
+
+  let found = false;
+  const fills = rowNumbers.map((r) => {
+    const out = [];
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const key = `${r},${c}`;
+      const fill = overrides.has(key)
+        ? overrides.get(key)
+        : fillOf(cellStyles.get(key) ?? rowStyles.get(r) ?? columnStyles.get(c) ?? 'Default');
+      if (fill) found = true;
+      out.push(fill);
+    }
+    return out;
+  });
+  return found ? fills : null;
+}
+
 // -------------------------------------------------------------- pasted HTML
 
 const TAG_RE = /<(\/?)([a-z][\w:-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?)*)\s*\/?>/gi;

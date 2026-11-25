@@ -10,6 +10,9 @@ import { EXPIRY_RE, niftyLotSizes } from './instruments.js';
 import { MarginError, marginHandler } from './margin.js';
 import { ParseError, parseFile, parseText } from './parse.js';
 import { reconnect } from './feed.js';
+import { ExcelBusyError } from './excel.js';
+import { listSheets, readSheet } from './workbook.js';
+import { browseHandler } from './browse.js';
 
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(APP_DIR, 'dist');
@@ -31,6 +34,11 @@ const upload = multer({
   defParamCharset: 'utf8',
 });
 
+/** Only requests from this computer: an Angel login attempt counts against the account, and paths are its files. */
+function localOnly(message) {
+  return (req, res, next) => (LOOPBACK.has(req.socket.remoteAddress) ? next() : res.status(403).json({ error: message }));
+}
+
 app.post('/api/parse/text', express.json({ limit: '10mb' }), (req, res) => {
   const { text, html } = req.body ?? {};
   if (typeof text !== 'string' || !text.trim()) {
@@ -48,6 +56,17 @@ app.get('/api/greeks/stream', streamGreeks);
 app.get('/api/daily/stream', streamDaily);
 app.post('/api/margin', express.json({ limit: '1mb' }), marginHandler);
 
+// An Excel file on this computer by its path: its sheets, then one of them (from Excel while it's open there)
+const fromThisComputer = localOnly('Files can only be opened by path from the computer running the server.');
+app.post('/api/workbook/sheets', fromThisComputer, express.json(), async (req, res) => {
+  res.json(await listSheets(req.body?.path));
+});
+app.post('/api/workbook/read', fromThisComputer, express.json(), async (req, res) => {
+  res.json(await readSheet(req.body ?? {}));
+});
+// The Windows "Open" dialog on this computer, for the full path of a file
+app.post('/api/workbook/browse', fromThisComputer, express.json(), browseHandler);
+
 // Lot sizes of NIFTY options by expiry, for sheets without a Lot Size column: ?expiries=27OCT2026,03NOV2026
 app.get('/api/lot-sizes', async (req, res) => {
   const expiries = String(req.query.expiries ?? '').toUpperCase().split(',').filter((expiry) => EXPIRY_RE.test(expiry));
@@ -55,11 +74,9 @@ app.get('/api/lot-sizes', async (req, res) => {
   res.json(Object.fromEntries(expiries.slice(0, 20).map((expiry) => [expiry, lotSize(expiry) ?? null])));
 });
 
-app.post('/api/angel/login', express.json(), async (req, res) => {
-  // Failed logins count against the Angel account, so only accept them from this computer
-  if (!LOOPBACK.has(req.socket.remoteAddress)) {
-    return res.status(403).json({ error: 'Log in from the computer running the server.' });
-  }
+// Failed logins count against the Angel account, so only accept them from this computer
+const loginHere = localOnly('Log in from the computer running the server.');
+app.post('/api/angel/login', loginHere, express.json(), async (req, res) => {
   await login(String(req.body?.totp ?? '').trim());
   reconnect();
   refreshGreeks();
@@ -82,6 +99,7 @@ if (fs.existsSync(DIST_DIR)) {
 
 app.use((err, req, res, _next) => {
   if (err instanceof ParseError) return res.status(400).json({ error: err.message });
+  if (err instanceof ExcelBusyError) return res.status(409).json({ error: err.message, busy: true });
   if (err instanceof MarginError) return res.status(err.status).json({ error: err.message });
   if (err instanceof AngelError) return res.status(err.code === 'NETWORK' ? 502 : 400).json({ error: err.message });
   if (err instanceof multer.MulterError) {

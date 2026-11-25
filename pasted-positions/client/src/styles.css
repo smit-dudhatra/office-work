@@ -247,6 +247,105 @@ kbd {
   }
 }
 
+/* ---------------------------------------------------------- workbook by path */
+
+.workbook {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.workbook-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.workbook-icon {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.workbook-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.search.workbook-path {
+  flex: 1 1 320px;
+  width: auto;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.search.workbook-select {
+  width: auto;
+  min-width: 180px;
+  max-width: 100%;
+  padding-right: 6px;
+}
+
+.workbook-reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workbook-reload[aria-busy='true'] svg {
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbook-reload[aria-busy='true'] svg {
+    animation: none;
+  }
+}
+
+.workbook-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.workbook-auto input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.workbook-source,
+.workbook-note,
+.workbook-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.workbook-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workbook-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 13px;
+}
+
+.status-dot.is-busy {
+  background: var(--tag-warn);
+}
+
 /* -------------------------------------------------------------------- alert */
 
 .alert {
@@ -1132,6 +1231,11 @@ tfoot th.col-index {
   .dropzone.is-compact .dropzone-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .search.workbook-path,
+  .search.workbook-select {
+    flex: 1 1 100%;
   }
 
   .toolbar-actions,
