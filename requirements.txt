@@ -16,7 +16,8 @@ requests
 websocket-client
 python-dotenv
 
-# Excel export (nifty-range-finder.py, only when EXPORT_EXCEL is on)
+# Excel (nifty-range-finder.py export when EXPORT_EXCEL is on;
+# expiry analyzer/net-val-analyzer.py reads Premium .xlsx sheets)
 openpyxl
 
 # Timezone data for zoneinfo on Windows (demo.py)

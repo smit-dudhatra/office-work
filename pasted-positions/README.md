@@ -192,6 +192,9 @@ tick (the same live price as the daily analysis card).
   it, is open-ended: *Max loss -15,000.00 @ NIFTY ≥ 26,000*, since it's the same at every close above. Where the P&L
   keeps changing past the end (a sold option with no hedge), the price is the table's last close and the amount is
   only the most within the table.
+- An amber badge, *LTP: 25,724.25*, marks the NIFTY LTP between the closes either side of it (here between 25,700 and
+  25,750), and moves with it. While that spot is scrolled out of view, the badge stays pinned under the table's header
+  or at its bottom, so the LTP is always in sight; opening the simulator scrolls the table to centre it.
 - Like Expiry P&L, it needs the Buy Price and Sell Price columns; a row with no entry price is left out, and a note
   says how many. It isn't in the CSV or JPEG export.
 
