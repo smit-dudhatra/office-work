@@ -5,8 +5,7 @@ import { fileURLToPath } from 'node:url';
 // Workbooks open in Excel, read through powershell/excel.ps1: one PowerShell process, started on the first request,
 // answering one request at a time, and closed after a while without any (so Excel can go when its window is closed).
 
-// Not in server/: `npm run dev` restarts the API on any change there, and on this Windows setup merely running a
-// script updates its last-access time, which counts as one (and a restart logs Angel One out)
+// In powershell/, not server/ (which `npm run dev` watches): a change to it is picked up when the worker next starts
 const SCRIPT = fileURLToPath(new URL('../powershell/excel.ps1', import.meta.url));
 // The first request also compiles the script's C# part (a few seconds); a read takes up to ~3 s of colour probing
 const TIMEOUT_MS = 30_000;

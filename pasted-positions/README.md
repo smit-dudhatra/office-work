@@ -18,10 +18,14 @@ logs `http proxy error … ECONNRESET` / `ECONNREFUSED` for the requests it cut 
 streams reconnect by themselves, and the margin and lot sizes are asked for again every 3 seconds until the API is back.
 The Angel One login survives the restart (see [Data sources](#data-sources)).
 
-The PowerShell scripts are in `powershell/`, outside `server/` on purpose: on Windows with last-access time updates
-on (`fsutil behavior query disablelastaccess`), merely running a script updates its access time, which the watcher
-counts as a change, so every Excel read or *Browse…* restarted the API. A change to one is picked up when its
-PowerShell process next starts (the Excel reader's after 2 idle minutes or a restart of the API).
+The watcher is `scripts/dev-server.js`, not `node --watch`: a file counts as changed only when its modified time or
+size does (or it is added or removed). On Windows with last-access time updates on
+(`fsutil behavior query disablelastaccess`), merely reading a file updates its access time, which `node --watch`
+counts as a change: it restarted the API at every start (Node importing `server/` reads it) and whenever an editor or
+a search opened a file there.
+
+The PowerShell scripts are in `powershell/`. A change to one is picked up when its PowerShell process next starts
+(the Excel reader's after 2 idle minutes or a restart of the API).
 
 Production-style (one port):
 
@@ -79,6 +83,8 @@ notes), and everything else on the page works on it the same way.
   now. Closing the workbook in Excel switches to the saved file; opening it switches back.
 - While a cell is being edited in Excel (or a dialog is open), Excel doesn't answer: the table keeps its last data
   and the status says so until Excel is free. A first read then shows the saved file.
+- Any other failure to read from Excel shows the saved file with a note, and the terminal logs it once (until it
+  changes) with the step that failed, e.g. `Reading from Excel failed: reading the cells: …`.
 - The path and sheet are remembered in this browser: next time *Open* goes straight to the same sheet. A workbook
   with a single visible sheet opens it straight away.
 - Only from the computer running the server (other computers get a 403), since it reads that computer's files.

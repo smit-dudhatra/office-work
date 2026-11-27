@@ -58,16 +58,22 @@ async function readFile(file) {
   }
 }
 
+// The last failure logged: the page reads every few seconds, so the same failure is logged once until it changes
+let lastFailure = '';
+
 /** Excel's answer, or null with a note on why the saved file is read instead. Busy is thrown when `rethrowBusy`. */
 async function askExcel(ask, notes, rethrowBusy) {
   try {
-    return await ask();
+    const answer = await ask();
+    lastFailure = '';
+    return answer;
   } catch (err) {
     if (err instanceof ExcelBusyError) {
       if (rethrowBusy) throw err;
       notes.push('Excel is busy (a cell is being edited or a dialog is open), so this is the saved file for now.');
     } else {
-      console.warn(`Reading from Excel failed: ${err.message}`);
+      if (err.message !== lastFailure) console.warn(`Reading from Excel failed: ${err.message}`);
+      lastFailure = err.message;
       notes.push(`Could not read from Excel (${err.message}), so this is the saved file.`);
     }
     return null;

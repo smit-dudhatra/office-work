@@ -7,7 +7,7 @@ import { ParseError } from './parse.js';
 // The Windows "Open" dialog, shown on the computer running the server by powershell/browse.ps1, for the full path of
 // a file: a browser's own file picker never tells the page where the file is.
 
-// Outside server/ for the same reason as excel.ps1 (see excel.js): running it would restart the API in `npm run dev`
+// In powershell/ with excel.ps1 (see excel.js)
 const SCRIPT = fileURLToPath(new URL('../powershell/browse.ps1', import.meta.url));
 let showing = false;
 
