@@ -177,6 +177,9 @@ tick (the same live price as the daily analysis card).
 50 points. Each end is rounded to the nearest 50: with strikes from 24600 to 25950, 24600 − 1% = 24354 and
 25950 + 1% = 26209.5, so the closes are 24350, 24400 … 26150, 26200.
 
+- Beside each close's P&L, **From LTP** gives how far that close is from the NIFTY LTP, signed: `-0.52%` below it,
+  `+0.06%` above it ((close − LTP) ÷ LTP). It moves with the LTP, and shows *—* while the LTP isn't known yet.
+
 - It starts closed (click it to open), and opens closed again for each new paste. Closed, it still shows the range,
   the breakeven, and the max profit and max loss with the NIFTY price each is made at.
 - Each close is worked out as the Expiry P&L is: the nearest expiry's options at what they are in the money (₹1.00 out

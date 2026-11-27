@@ -809,6 +809,13 @@ kbd {
   border-bottom: 0;
 }
 
+/* The close's distance from the LTP: a guide, so muted, and narrower than the amounts */
+.sim-table td.sim-pct {
+  min-width: 80px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* The highest P&L (green) and the lowest (red), every close that ties */
 .sim-table tbody tr.is-best {
   background: color-mix(in srgb, var(--pos) 16%, transparent);

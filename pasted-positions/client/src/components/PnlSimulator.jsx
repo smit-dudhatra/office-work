@@ -13,6 +13,8 @@ import {
 
 const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const EDGE_PERCENT = `${SIMULATOR_EDGE * 100}%`;
+/** NIFTY close, P&L and the close's distance from the LTP; the dividers span them all. */
+const COLUMNS = 3;
 
 const money = (value) => formatCell(value, TWO_DECIMALS);
 
@@ -115,13 +117,13 @@ export default function PnlSimulator({ simulation, ltp }) {
       .map(({ kind, value }) =>
         kind === 'ltp' ? (
           <tr key="ltp" ref={ltpRef} className="sim-ltp">
-            <td colSpan={2}>
+            <td colSpan={COLUMNS}>
               <span className="sim-ltp-badge">LTP: {money(value)}</span>
             </td>
           </tr>
         ) : (
           <tr key={`breakeven-${value}`} className="sim-breakeven">
-            <td colSpan={2}>Breakeven {levelFrom(value, ltp)}</td>
+            <td colSpan={COLUMNS}>Breakeven {levelFrom(value, ltp)}</td>
           </tr>
         ),
       );
@@ -174,6 +176,7 @@ export default function PnlSimulator({ simulation, ltp }) {
               <tr>
                 <th scope="col" className="num">NIFTY close</th>
                 <th scope="col" className="num">P&amp;L</th>
+                <th scope="col" className="num">From LTP</th>
               </tr>
             </thead>
             <tbody>
@@ -183,6 +186,7 @@ export default function PnlSimulator({ simulation, ltp }) {
                   <tr className={rowClass(pnl)}>
                     <td className="num">{levelText(close)}</td>
                     <td className={`num ${signClass(pnl)}`.trim()}>{pnl === null ? '—' : money(pnl)}</td>
+                    <td className="num sim-pct">{ltp === null ? '—' : percentFrom(close, ltp)}</td>
                   </tr>
                 </Fragment>
               ))}
@@ -216,8 +220,10 @@ export default function PnlSimulator({ simulation, ltp }) {
             {expiries > 1 && '; later expiries stay at their live LTP, since they would still be trading'}
           </li>
           <li>
-            Breakevens are exact (not rounded to {SIMULATOR_STEP}), even outside the table&rsquo;s range; % is the
-            distance from the NIFTY LTP
+            Breakevens are exact (not rounded to {SIMULATOR_STEP}), even outside the table&rsquo;s range
+          </li>
+          <li>
+            % (From LTP, and beside each breakeven) is the distance from the NIFTY LTP: − below it, + above it
           </li>
           <li>Each row counts with the side it shows (flips included)</li>
           {missing > 0 && (
