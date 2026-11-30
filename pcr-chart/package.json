@@ -1,0 +1,21 @@
+{
+  "name": "pcr-chart",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Live NIFTY PCR-by-strike chart (TradingView Lightweight Charts) for the JSON written by angel_nifty_oi.py",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "dependencies": {
+    "lightweight-charts": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
