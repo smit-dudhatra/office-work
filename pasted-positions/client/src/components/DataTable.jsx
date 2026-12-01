@@ -5,15 +5,17 @@ import { expiryOrder, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settl
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
 import { firstSold, niftyRows } from '../lib/niftyNow.js';
+import { formatPoints, pointsRows } from '../lib/points.js';
 import { simulate } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
 import { useLiveGreeks } from '../lib/useLiveGreeks.js';
 import { useLotSizes } from '../lib/useLotSizes.js';
 import { useMargin } from '../lib/useMargin.js';
 import DeltaSummary from './DeltaSummary.jsx';
-import LotsTable from './LotsTable.jsx';
+import LotsTable, { LotsNote } from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
 import PnlSimulator from './PnlSimulator.jsx';
+import PointsTable, { PointsNote } from './PointsTable.jsx';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -240,6 +242,27 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
     [positions, prices, flipped, live.greeks, live.ltps, lotSizes],
   );
 
+  // Live LTP × lots by option type and side (flips included), for every position whatever the filter. Only with
+  // price columns, since the LTP is only fetched then.
+  const pointCounts = useMemo(() => {
+    if (!deltas || !prices) return null;
+    const counts = { CE: { sell: 0, buy: 0 }, PE: { sell: 0, buy: 0 }, missing: 0, pending: false };
+    positions.forEach((position, i) => {
+      if (!position) return;
+      const entry = deltas[i];
+      const lotSize = lotSizeOf(position, lotSizes);
+      if (entry.ltp === null || !lotSize) {
+        // Its price or the lot sizes are still loading, or Angel One has no price / lot size for it
+        const loading = (entry.ltp === null && !entry.priced) || (!lotSize && lotSizes === null);
+        if (loading) counts.pending = true;
+        else counts.missing += 1;
+        return;
+      }
+      counts[position.type][entry.buy ? 'buy' : 'sell'] += entry.ltp * (position.quantity / lotSize);
+    });
+    return counts;
+  }, [positions, deltas, prices, lotSizes]);
+
   // The expiry that settles in the expiry P&L; later ones would still be trading
   const nearestExpiry = useMemo(
     () => [...expiries].sort((a, b) => expiryOrder(a) - expiryOrder(b))[0] ?? null,
@@ -429,6 +452,22 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
         footer: line(total),
       });
     }
+    if (pointCounts) {
+      const [ce, pe, total] = pointsRows(pointCounts);
+      const line = (row) => [
+        { text: row.label, bold: true },
+        ...[row.sell, row.buy, row.total].map((value, k) => ({
+          text: formatPoints(pointCounts, value),
+          numeric: true,
+          bold: k === 2,
+        })),
+      ];
+      below.push({
+        header: ['Points', 'SELL', 'BUY', 'Total'].map((text, k) => ({ text, numeric: k > 0 })),
+        rows: [line(ce), line(pe)],
+        footer: line(total),
+      });
+    }
     below.push({
       rows: niftyRows(nifty, { sold }).map(([label, value]) => [{ text: label, bold: true }, { text: value }]),
     });
@@ -475,7 +514,14 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
 
       {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} />}
       {net && <MarginDetails margin={margin} />}
-      {lotCounts && <LotsTable lots={lotCounts} />}
+      {lotCounts && (
+        <section className="lots-summary" aria-label="Lots and points by side and option type">
+          <LotsTable lots={lotCounts} />
+          {pointCounts && <PointsTable points={pointCounts} />}
+          <LotsNote lots={lotCounts} />
+          {pointCounts && <PointsNote points={pointCounts} />}
+        </section>
+      )}
       {simulation && <PnlSimulator simulation={simulation} ltp={niftyLtp} />}
 
       {notes.length > 0 && (

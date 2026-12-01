@@ -47,7 +47,8 @@ npm start            # http://localhost:5050
   Side, Delta and Live P&L columns and the # column are left out. A bold **Total** row at the bottom adds up only
   the **No. Lot** (`No. Lot`, `No. of Lots`, `Lots`) and **P&L** (`P&L`, `PnL`) columns, over every row, using the
   values as shown (live P&L where there is one). Below it come the lots summary (SELL / BUY × CE / PE, with
-  totals), the same figures as on screen, and beside that a NIFTY 50 table: the time of the snapshot, the time
+  totals) and the points summary (LTP × lots, CE / PE × SELL / BUY, Total = SELL − BUY), the same figures as on
+  screen, and beside them a NIFTY 50 table: the time of the snapshot, the time
   left to 3:40 PM ("Market closed" after it and at weekends), the LTP with its change from the previous close
   (points and %), today's high and low with the time each was made, and today's range (high − low). Times are IST.
   The high and low, and when each was made, are of the session only, 9:15:00 AM to 3:40:00 PM (see
@@ -274,6 +275,20 @@ A small table under the header counts the lots of every position by side (SELL /
 - A row counts with the side it shows, so flipping its BUY / SELL moves its lots to the other row.
 - Lots = quantity ÷ lot size. The lot size is the sheet's **Lot Size** column, else the one Angel's instrument list
   gives for the expiry (the same goes for **Delta (lots)**). A row with neither is left out, and a note says how many.
+
+### Points by CE / PE and side
+
+Beside the lots table, a **Points** table adds up the live LTP × lots of every position by option type (CE / PE
+rows) and side (SELL / BUY columns): 2 lots at an LTP of 40.65 count as 81.30. **Total** = SELL − BUY for each row,
+and the Total row adds up CE and PE. It counts every position, whatever the filter.
+
+- A row counts with the side it shows, so flipping its BUY / SELL moves it to the other column.
+- It uses the same live LTP as the price columns, so it moves on every tick, and like them it needs the **Buy Price**
+  and **Sell Price** columns (see [Live LTP and P&L](#live-ltp-and-pl)). Without them the table isn't shown.
+- Lots = quantity ÷ lot size, the same as in the lots table.
+- It shows *…* until every row has its first price and the lot sizes have loaded. A row Angel One has no price for, or
+  with no lot size, is left out, and a note says how many.
+- The JPEG export has it too, between the lots table and the NIFTY 50 table.
 
 ## NIFTY 50 daily analysis
 
