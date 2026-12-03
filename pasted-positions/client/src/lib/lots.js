@@ -2,9 +2,14 @@
 
 const lotsFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
+/** A number of lots as shown: up to 2 decimals, none when whole. */
+export function lotsText(value) {
+  return lotsFormat.format(value);
+}
+
 /** A lots figure as shown: '…' while the lot sizes are still loading. */
 export function formatLots(lots, value) {
-  return lots.pending ? '…' : lotsFormat.format(value);
+  return lots.pending ? '…' : lotsText(value);
 }
 
 /**

@@ -84,8 +84,8 @@ function postJson(url, body, signal) {
  * The sheets of an Excel file on the server's computer, by its full path (quotes from "Copy as path" are fine):
  * { path, name, via: 'excel' | 'file', sheets: [{ name, hidden }], notes }.
  */
-export function listWorkbookSheets(path) {
-  return postJson('/api/workbook/sheets', { path });
+export function listWorkbookSheets(path, signal = undefined) {
+  return postJson('/api/workbook/sheets', { path }, signal);
 }
 
 /**
@@ -100,7 +100,8 @@ export function browseWorkbook(start) {
  * One sheet of it as a table, from Excel while the workbook is open there, else from the saved file:
  * { source, token, sheets: [table] }, source = { kind: 'path', path, name, sheet, via, readAt, modifiedAt? }.
  * With `since` (the token of the last read), { source, token, unchanged: true } when the sheet hasn't changed.
+ * `colors: false` leaves out Excel's conditional-formatting colours, for a sheet read only for its values.
  */
-export function readWorkbookSheet(path, sheet, since = null, signal = undefined) {
-  return postJson('/api/workbook/read', { path, sheet, since }, signal);
+export function readWorkbookSheet(path, sheet, since = null, signal = undefined, { colors = true } = {}) {
+  return postJson('/api/workbook/read', { path, sheet, since, colors }, signal);
 }

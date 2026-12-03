@@ -10,6 +10,7 @@ export const SIMULATOR_STEP = 50;
 export const SIMULATOR_EDGE = 0.01;
 
 const POINTS = { type: 'number', decimals: 0 };
+const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const PERCENT = { type: 'number', decimals: 2, percent: true };
 /** Half a paisa: a P&L closer to zero than this is a breakeven, not a loss. */
 const ZERO = 0.005;
@@ -54,9 +55,12 @@ function zonesOf(points, profitBelow) {
  * strike − 1. Between those it's a straight line, and later expiries add a constant (their live P&L), so each
  * crossing is found exactly by drawing a line between the bends on either side of it, and past the last bend by
  * following its slope.
+ *
+ * `booked` (the Total sheet's booked P&L, when the user adds it; null otherwise) is another constant on top, and comes
+ * back as the result's `booked`.
  */
-export function breakevens(positions, entries, nearestExpiry) {
-  const pnl = (close) => settledPnl(positions, entries, nearestExpiry, close).pnl;
+export function breakevens(positions, entries, nearestExpiry, booked = null) {
+  const pnl = (close) => withBooked(settledPnl(positions, entries, nearestExpiry, close).pnl, booked);
   if (pnl(0) === null) return null;
   const bends = positions
     .filter((position) => position?.expiry === nearestExpiry)
@@ -78,7 +82,12 @@ export function breakevens(positions, entries, nearestExpiry) {
   // A P&L that only touches zero and turns back makes two breakevens at one level: no zone between them
   const near = (point, other) => other !== undefined && Math.abs(point - other) < 0.01;
   const kept = points.filter((point, i) => !near(point, points[i - 1]) && !near(point, points[i + 1]));
-  return { points: kept, ...zonesOf(kept, !isLoss(at[0].pnl)) };
+  return { points: kept, ...zonesOf(kept, !isLoss(at[0].pnl)), booked };
+}
+
+/** A P&L with the booked P&L added (when there's one to add); null stays null. */
+export function withBooked(pnl, booked) {
+  return pnl === null || booked === null ? pnl : pnl + booked;
 }
 
 /** A NIFTY level as shown: whole points. */
@@ -88,6 +97,12 @@ export const levelText = (value) => formatCell(value, POINTS);
 export function percentFrom(value, ltp) {
   const percent = roundTo(((value - ltp) / ltp) * 100, 2);
   return `${percent > 0 ? '+' : ''}${formatCell(percent, PERCENT)}`;
+}
+
+/** How far `value` is from the LTP in points and as a %, signed: "+489.80 (+1.91%)", "-360.20 (-1.41%)". */
+export function distanceFrom(value, ltp) {
+  const points = roundTo(value - ltp, 2);
+  return `${points > 0 ? '+' : ''}${formatCell(points, TWO_DECIMALS)} (${percentFrom(value, ltp)})`;
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -129,6 +144,76 @@ export function breakevenText(breakeven, ltp) {
 }
 
 /**
+ * Closes as runs of neighbours, each { from, to, open }. `open` is '≤' / '≥' for a run that reaches the first / last
+ * close of the table where the P&L stays the same past it (it's the same at every close beyond), else ''.
+ * `simulation` is what simulate() returns.
+ */
+function closeRuns(closes, { rows, flatBelow, flatAbove }) {
+  const runs = [];
+  for (const close of closes) {
+    const run = runs[runs.length - 1];
+    if (run && close - run.to === SIMULATOR_STEP) run.to = close;
+    else runs.push({ from: close, to: close, open: '' });
+  }
+  const [first, last] = [rows[0].close, rows[rows.length - 1].close];
+  for (const run of runs) {
+    if (run.from === first && flatBelow) run.open = '≤';
+    else if (run.to === last && flatAbove) run.open = '≥';
+  }
+  return runs;
+}
+
+/** The levels a run is shown with: "≤ 24,550" → [24550], "24,800 – 25,700" → [24800, 25700], "24,800" → [24800]. */
+function runLevels({ from, to, open }) {
+  if (open === '≤') return [to];
+  if (open === '≥' || from === to) return [from];
+  return [from, to];
+}
+
+/** Closes as runs of neighbours: "24,800 – 25,700", "24,350 and 26,000 – 26,200", "≥ 26,000", "≤ 24,550". */
+export function closesLabel(closes, simulation) {
+  return joinAnd(
+    closeRuns(closes, simulation).map((run) => {
+      const levels = runLevels(run).map(levelText);
+      return run.open ? `${run.open} ${levels[0]}` : levels.join(' – ');
+    }),
+  );
+}
+
+/**
+ * The highest expiry P&L at the closes below the NIFTY LTP and at those above it: { below, above }, null while the
+ * LTP is unknown. Each side is null when it has no close with a P&L (the LTP outside the table), else
+ * { label, value, closes, at, distances }: `label` is 'Max profit' ('Least loss' when even the highest is a loss),
+ * `closes` every close of that side that makes it (a flat zone whole), `at` them as closesLabel gives them, and
+ * `distances` each level of `at` as a distance from the LTP in points and % ("-410.20 (-1.59%) / -10.20 (-0.04%)").
+ * A close at the LTP exactly is on
+ * neither side. `simulation` is what simulate() returns.
+ */
+export function maxProfitAround(simulation, ltp) {
+  if (ltp === null) return null;
+  const side = (rows) => {
+    const values = rows.map((row) => row.pnl).filter((pnl) => pnl !== null);
+    if (!values.length) return null;
+    const value = Math.max(...values);
+    const closes = rows.filter((row) => row.pnl === value).map((row) => row.close);
+    return {
+      label: value > 0 ? 'Max profit' : 'Least loss',
+      value,
+      closes,
+      at: closesLabel(closes, simulation),
+      distances: closeRuns(closes, simulation)
+        .flatMap(runLevels)
+        .map((level) => distanceFrom(level, ltp))
+        .join(' / '),
+    };
+  };
+  return {
+    below: side(simulation.rows.filter((row) => row.close < ltp)),
+    above: side(simulation.rows.filter((row) => row.close > ltp)),
+  };
+}
+
+/**
  * The P&L at every close. `positions` and `entries` are as settledPnl takes them. Returns
  * { low, high, rows: [{ close, pnl }], best, worst, missing, flatBelow, flatAbove, breakeven }: `low` / `high` are
  * the lowest and highest strikes, `pnl` is rounded to the paise (so equal P&Ls compare equal) and null when no row
@@ -136,8 +221,10 @@ export function breakevenText(breakeven, ltp) {
  * left out, which is the same at every close (it depends only on the entry prices and the live prices),
  * `flatBelow` / `flatAbove` say the P&L stays as it is at the first / last close for every close past it, and
  * `breakeven` is what breakevens() gives.
+ * With `booked` (the Total sheet's booked P&L, when the user adds it), every close's P&L has it added, and so the
+ * best, worst and breakevens; it comes back as `booked` (null when not added).
  */
-export function simulate(positions, entries, nearestExpiry) {
+export function simulate(positions, entries, nearestExpiry, booked = null) {
   const strikes = positions.filter(Boolean).map((position) => position.strike);
   const low = Math.min(...strikes);
   const high = Math.max(...strikes);
@@ -145,12 +232,13 @@ export function simulate(positions, entries, nearestExpiry) {
   const rows = simulatorCloses(low, high).map((close) => {
     const settled = settledPnl(positions, entries, nearestExpiry, close);
     missing = settled.missing;
-    return { close, pnl: settled.pnl === null ? null : roundTo(settled.pnl, 2) };
+    const pnl = withBooked(settled.pnl, booked);
+    return { close, pnl: pnl === null ? null : roundTo(pnl, 2) };
   });
   const values = rows.map((row) => row.pnl).filter((pnl) => pnl !== null);
   // Past the table's ends no option goes in or out of the money (the nearest strike is about 1% inside), so the P&L
   // runs on in a straight line: one point's step tells whether it's flat out there
-  const pnl = (close) => settledPnl(positions, entries, nearestExpiry, close).pnl;
+  const pnl = (close) => withBooked(settledPnl(positions, entries, nearestExpiry, close).pnl, booked);
   const flat = (a, b) => values.length > 0 && Math.abs(pnl(a) - pnl(b)) < ZERO;
   const [first, last] = [rows[0].close, rows[rows.length - 1].close];
   return {
@@ -162,6 +250,7 @@ export function simulate(positions, entries, nearestExpiry) {
     missing,
     flatBelow: flat(first - 1, first),
     flatAbove: flat(last, last + 1),
-    breakeven: breakevens(positions, entries, nearestExpiry),
+    breakeven: breakevens(positions, entries, nearestExpiry, booked),
+    booked,
   };
 }

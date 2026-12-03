@@ -6,6 +6,7 @@ import LoginBanner from './components/LoginBanner.jsx';
 import WorkbookPath from './components/WorkbookPath.jsx';
 import { parseFile, parseText, readWorkbookSheet } from './lib/api.js';
 import { useLiveDaily } from './lib/useLiveDaily.js';
+import { useTotalSheet } from './lib/useTotalSheet.js';
 
 // A sheet opened by path is read again this long after the last read finished, or twice as long as that read took
 // if longer, so a slow read (many conditional-formatting colours) doesn't keep Excel busy
@@ -83,6 +84,14 @@ export default function App() {
   const token = useRef(null);
   // NIFTY 50, tick by tick: the daily analysis card, and the expiry P&L of the positions
   const daily = useLiveDaily();
+  // The workbook's "Total" sheet of closed trades, for the booked P&L: a dropped workbook's, or read alongside the
+  // sheet followed by path
+  const totalSheet = useTotalSheet({
+    path: link?.path ?? null,
+    parsed: result && result.source.kind !== 'paste' ? result.sheets : null,
+    auto,
+    reloads,
+  });
 
   // Only the most recent paste/drop/open wins if several are in flight. `follow` is the { path, sheet } of a sheet
   // opened by path, which is then read again for changes; anything else stops that.
@@ -329,6 +338,7 @@ export default function App() {
             exportName={exportName(result, sheet)}
             onClear={clear}
             nifty={daily.daily}
+            totalSheet={totalSheet}
           />
         </section>
       )}

@@ -123,9 +123,10 @@ export async function excelSheets(file) {
 /**
  * A sheet of the workbook at this full path if it is open in Excel; null when it isn't. { found: false } when the
  * workbook has no such sheet, { hash, unchanged: true } when its hash is still `since`, else
- * { name, sheet, hash, top, left, xml, cf, cfPartial } (see excel.ps1). Throws as excelSheets does.
+ * { name, sheet, hash, top, left, xml, cf, cfPartial } (see excel.ps1). Without `colors`, the conditional-formatting
+ * colours aren't read (`cf` is empty). Throws as excelSheets does.
  */
-export async function excelSheet(file, sheet, since = null) {
-  const reply = await request('read', { path: file, sheet, since });
+export async function excelSheet(file, sheet, since = null, colors = true) {
+  const reply = await request('read', { path: file, sheet, since, colors });
   return reply.open ? reply : null;
 }

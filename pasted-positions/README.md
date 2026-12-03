@@ -47,13 +47,16 @@ npm start            # http://localhost:5050
   Side, Delta and Live P&L columns and the # column are left out. A bold **Total** row at the bottom adds up only
   the **No. Lot** (`No. Lot`, `No. of Lots`, `Lots`) and **P&L** (`P&L`, `PnL`) columns, over every row, using the
   values as shown (live P&L where there is one). Below it come the lots summary (SELL / BUY × CE / PE, with
-  totals) and the points summary (LTP × lots, CE / PE × SELL / BUY, Total = SELL − BUY), the same figures as on
-  screen, and beside them a NIFTY 50 table: the time of the snapshot, the time
+  totals) and the points summary (LTP × lots, CE / PE × SELL / BUY, Total = SELL − BUY), the moneyness summary
+  (time value and intrinsic value by CE / PE, once × lots and once × quantity), the standard deviation (1 SD /
+  2 SD) and the probabilities on the expiry (see [Standard deviation](#standard-deviation-expected-move)), the same
+  figures as on screen, and beside them a NIFTY 50 table: the time of the snapshot, the time
   left to 3:40 PM ("Market closed" after it and at weekends), the LTP with its change from the previous close
   (points and %), today's high and low with the time each was made, and today's range (high − low). Times are IST.
   The high and low, and when each was made, are of the session only, 9:15:00 AM to 3:40:00 PM (see
   [Today's high and low](#todays-high-and-low)), so a pre-open price never shows up as the high or low, or 9:07 as
-  its time.
+  its time. Below them, on a line of its own, comes the decayed-sells table at the slider's % (see
+  [Decayed sells](#decayed-sells)).
   **First CE At** / **First PE At** show the lowest SELL CE strike and the highest SELL PE strike (flips included),
   the first each way NIFTY reaches, in the nearest expiry that has a sold option:
   `25200 PE (-268.80, -1.06%) OTM @ 40.65 LTP`. The
@@ -177,6 +180,54 @@ tick (the same live price as the daily analysis card).
 - Like Live P&L, it needs the Buy Price and Sell Price columns; a row with no entry price is left out, and a note says
   how many.
 
+### Booked P&L (Total sheet)
+
+When the workbook has a sheet named **Total** (any case), its rows are trades already closed. A box of its own under
+the header shows **Booked P&L (08 Dec)**: the **P&L** cells of its rows whose **Expiry** is the nearest expiry in the
+positions sheet (the one the Expiry P&L settles), added up. Beside it, **Net P&L (Booked + Live)** = Booked P&L + Live
+P&L.
+
+**Manual booked P&L**, beside Net P&L, is a checkbox and an amount to type (`-12,500`, `12,500.50`, `(2,017.50)` and
+`₹1,000` all work). While it's ticked, the typed amount is the booked P&L and the Total sheet's sum isn't used: Net
+P&L and everything *Add booked P&L to …* adds it to use the typed amount instead.
+
+- The figure then has a **manual** tag, and the line under it still gives the Total sheet's sum for reference
+  (*Total sheet: 3,480.50*, or why there is none). With the box empty or not a number, the booked P&L is *—*: the
+  sheet's sum is never used in its place.
+- The amount and the tick are remembered in this browser for that expiry only: once the positions' nearest expiry
+  moves on (say to 15 Dec), it starts empty and unticked, and past expiries are forgotten.
+- The box shows whenever there are positions, pasted cells and a workbook without a Total sheet included (its
+  figure then says *no Total sheet* until Manual is ticked).
+
+**Add booked P&L to …**, a checkbox in the box, adds the booked P&L to the **Expiry P&L**, **Max profit below / above
+LTP** and the **P&L simulator** (every close, its max profit / loss and breakevens). The P&L curve moves up or down by
+that amount, so the **Breakeven** in the header and the **Profit** probability in the Std Deviation table move with it.
+With −7,500 booked, a short 25000 straddle sold at 100 × 75 has its breakevens at 24,901 – 25,099 instead of
+24,801 – 25,199.
+
+- Each figure that includes it has a **+ booked** tag (the simulator's says how much), and the probability row reads
+  *Profit + booked*, in the JPEG too.
+- It starts off, and the choice is remembered in this browser. It needs the Buy Price and Sell Price columns, and is
+  greyed out until there's a booked P&L to add (no Total sheet or no Expiry / P&L column in it, and Manual unticked or
+  empty).
+- Live P&L and Return on margin never include it.
+
+- The Total sheet needs an **Expiry** column (a header with *expir* in it), read as the positions' expiries are
+  (`08-Dec`, `08 Dec 2026`, `08/12/2026`…), and a **P&L** column (`P&L` or `PnL`, else the first header with it in
+  it, e.g. *Net P&L*; not a % one). Without either, the figure shows *—* and says which column is missing.
+- Under the figure: how many rows were added up, e.g. *12 rows in Total*. Hovering it gives the columns used, and
+  how many rows of the expiry had no P&L value (left out). Rows of other expiries are left out, and so is a
+  `Total` / `Grand Total` row in the sheet (see [What the parser does](#what-the-parser-does)).
+- **Opened by path**: the Total sheet is read alongside the sheet being scanned, from Excel while the workbook is
+  open there (unsaved edits included), else from the saved file. It's checked every 2 seconds with *Auto-refresh*
+  and on **Reload**, whatever sheet is scanned. Its colours aren't read, so it stays quick. Without a Total sheet
+  the figure says *no Total sheet*, and the workbook is looked at again every 10 seconds in case one is added. A
+  failed read keeps the last figure, with a note saying why.
+- **Dropped workbook**: its Total sheet is used as it was dropped. Pasted cells have no Total sheet: type the amount
+  with Manual.
+- Net P&L shows once both figures are known, and needs the Buy Price and Sell Price columns, as Live P&L does.
+  Neither is in the CSV or JPEG export.
+
 ### P&L simulator
 
 **P&L simulator**, a row under the lots table, lists the P&L if NIFTY 50 closes the nearest expiry at each price from
@@ -224,6 +275,27 @@ the LTP. In the table, a divider marks each breakeven between the closes either 
   breakeven it says *None*, and whether that's no loss at any close or a loss at every close.
 - With later expiries, they count at their live P&L as in the simulator, so the breakeven moves with their prices and
   the label names the expiry that settles, e.g. *Breakeven (25 Nov)*.
+
+#### Max profit below / above the LTP
+
+**Max profit below LTP** and **Max profit above LTP**, in the header (after Breakeven), in the simulator's row and
+beside its table, split the simulator's closes at the NIFTY LTP and give the highest expiry P&L on each side, the
+NIFTY close(s) it's made at, and their distance from the LTP in points and as a %: with an LTP of 25,000, *Max profit
+below LTP 10,425.00 @ 24,800 · -200.00 (-0.80%)* and *Max profit above LTP 10,425.00 @ 25,400 · +400.00 (+1.60%)*.
+They move with the LTP.
+
+- They're the simulator's figures (every 50 points, settled as the Expiry P&L is), so they always agree with its table.
+- A flat zone shows whole, cut at the LTP: an iron condor sold at 24800 / 25700 with the LTP at 25,210 gives
+  *24,800 – 25,200 · -410.00 (-1.63%) / -10.00 (-0.04%)* below and *25,250 – 25,700 · +40.00 (+0.16%) / +490.00
+  (+1.94%)* above. A zone that runs on past
+  the end of the table, with the P&L flat there, is open-ended: *≥ 25,000*.
+- When even the highest P&L on a side is a loss, it's *Least loss* (the loss is smallest there).
+- A close at the LTP exactly is on neither side. A side with no close (the LTP outside the table's range) shows *—*,
+  and both show *…* until the LTP is known.
+- In the simulator's table, those closes get a green bar on the left, unless they're the highest overall (already
+  green).
+- Where the P&L keeps rising past the end of the table (an unhedged bought option), the figure is only the most
+  within the table, as for the simulator's max profit.
 
 ### First CE / PE
 
@@ -290,6 +362,80 @@ and the Total row adds up CE and PE. It counts every position, whatever the filt
   with no lot size, is left out, and a note says how many.
 - The JPEG export has it too, between the lots table and the NIFTY 50 table.
 
+### Moneyness (time value and intrinsic value)
+
+Beside the points table, a **Moneyness** table splits the live LTP of every position into intrinsic value and time
+value, by option type (CE / PE rows), and adds them up. It counts every position, whatever the filter.
+
+- **Intrinsic Value** is what the option is in the money by at the NIFTY 50 LTP: CE = NIFTY − strike, PE = strike −
+  NIFTY, 0 when it is out of the money. **Time Value** = LTP − intrinsic value. **Total** = time value + intrinsic
+  value (the LTP), and the Total row adds up CE and PE.
+- A **BUY** counts as +, a **SELL** as −, with the side the row shows (flips included). With 25,950 PE sold, LTP 89.60
+  and NIFTY at 25,893.40, intrinsic = 56.60 and time value = 33.00, so 2 lots count as −113.20 and −66.00.
+- The **Lots | Qty** switch in its corner multiplies the values by the number of lots (quantity ÷ lot size, as in the
+  lots table) or by the quantity. The choice is remembered in this browser.
+- It moves with every option and NIFTY tick, and shows *…* until every row has its first price, NIFTY has its LTP
+  and (for Lots) the lot sizes have loaded. A row Angel One has no price for (or, for Lots, with no lot size) is left
+  out, and a note says how many. Like the points table, it needs the Buy Price and Sell Price columns.
+- The JPEG export has both, *Moneyness (lots)* and *Moneyness (qty)*, after the points table, whichever the switch
+  shows.
+
+### Standard deviation (expected move)
+
+Beside the moneyness table, a **Std Deviation** table gives the move the option market expects in NIFTY 50 by the
+nearest expiry in the sheet (the one the expiry P&L settles), and a second table the probabilities on that expiry for
+the positions.
+
+- **1 SD** = NIFTY LTP × ATM IV × √(calendar days to expiry ÷ 365), in points and as a % of the LTP; **2 SD** is twice
+  that. **Lower** / **Upper** = LTP ∓ the SD. NIFTY at the expiry is taken as normally distributed around the LTP
+  with that SD, so the **Probability** that it closes between Lower and Upper is 68.27% for 1 SD and 95.45% for
+  2 SD. With NIFTY at 25,595.15, an ATM IV of 15.12% and 5.22 days left: 1 SD = 462.97 (1.81%), 25,132.18 – 26,058.12.
+- **ATM IV** is the IV of the strike nearest the NIFTY LTP, the average of its CE's and PE's (Upstox's CE and PE IVs
+  of one strike can be a point or two apart; the average sits between them). The line under the table's name shows
+  it and the time left, e.g. *ATM IV 15.12% · 5d 5h to 08 Dec*; hovering it gives the strike, both IVs and the
+  formula.
+- The time runs to **3:40 PM IST** on the expiry day, the session's end as the rest of the app has it, nights and
+  weekends included (calendar days, as the IV is annual). From 3:40 PM the table says *08 Dec expiry closed*.
+- The probabilities table, *On expiry · 08 Dec*, uses the same curve:
+  - **First CE**: the probability NIFTY closes above the lowest SELL CE strike of that expiry (flips included), so
+    it ends in the money; **First PE**: below the highest SELL PE strike. *no SELL CE* / *no SELL PE* when there is
+    none in that expiry.
+  - **Profit**: the probability NIFTY closes in the profit zone the breakevens mark out (see [Breakeven](#breakeven)),
+    e.g. `24,749 – 25,751` for an iron condor, or `Below 25,773` for a bear call spread. It needs the Buy Price and Sell Price columns.
+  - **SD away** is how many SDs the level is from the LTP: negative below it, positive above it (each breakeven's
+    for Profit). A sold strike 1 SD out has about a 16% probability of ending in the money.
+- It moves with every NIFTY tick and IV update, and the time left is counted down every 30 seconds. It shows *…*
+  until NIFTY has its LTP and the ATM strike has an IV.
+- The ATM strikes are subscribed for it even when they aren't in the sheet: the strike nearest the LTP and the one
+  either side, CE and PE, of the nearest expiry. They move with NIFTY once it is more than 50 points from the middle
+  one, so NIFTY hovering between two strikes doesn't resubscribe on every tick. On the Angel One fallback the IVs come
+  from its greeks poll, which has every strike.
+- The JPEG export has both tables after the moneyness ones, worked out at the time of the snapshot.
+
+### Decayed sells
+
+Below the lots, points and moneyness tables, a **Decayed sells** card lists every SELL position (flips included)
+whose live LTP has fallen more than the slider's % below its sell price. It counts every position, whatever the
+filter, and shows only when the sheet has the Buy Price and Sell Price columns and at least one SELL.
+
+- **Decay %** = (Sell Price − LTP) ÷ Sell Price. At 60%, a PE sold at 100 shows once its LTP is below 40: at 40.00
+  it has decayed exactly 60%, not more. The decay is compared as shown, to 2 decimals.
+- The **slider** goes from 0% to 100% in steps of 1% (the arrow keys move it too), starts at 60%, and is remembered
+  in this browser. Its header says how many of the SELL rows it shows: *4 of 11 sells*.
+- Each pasted row is a line of its own (two rows of the same strike are two lines), most decayed first, with the
+  row number (**#**) it has in the pasted table, its **Expiry**, **Strike** and **Type**, then:
+  **Lots** (quantity ÷ lot size), **Sell Price**, **LTP**, **Decay %**, **P&L** made so far ((Sell Price − LTP) ×
+  quantity), **Premium Left** (LTP × quantity: what is still to make, or the cost to buy it back now) and **Points
+  Left** (LTP × lots, as in the points table).
+- The **Total** row adds up the lots, P&L, premium left and points left. Its Decay % is the P&L ÷ the premium the
+  rows were sold for (Sell Price × quantity), so a big position counts for more than a small one.
+- It moves with every option tick. The totals show *…* while a SELL row is still waiting for its first price (or
+  the lot sizes are loading), and notes say how many rows are left out: no live price from Angel One, or no Sell
+  Price to measure from. A row with no lot size is listed with *—* for its lots and points, and left out of those
+  totals.
+- The JPEG export has it on a line of its own below the summaries, at the slider's %: *SELL decayed > 60%*, one row
+  per option (`02 Dec 25,200 PE`), *None* when no row qualifies.
+
 ## NIFTY 50 daily analysis
 
 A card at the top of the page compares the NIFTY 50 LTP with levels on the daily timeframe. It updates on every
@@ -339,8 +485,8 @@ don't count. The feed's own day high and low can include the pre-open, so they a
 ## Data sources
 
 **Upstox** is the main source. The server holds one Upstox V3 market-data WebSocket with the NIFTY 50 index (full
-mode: LTP with the day's open, high and low) and the option strikes of the pasted table (`option_greeks` mode: LTP,
-delta and IV on every tick), and loads daily candles from its historical-candle API (ten years per request). The
+mode: LTP with the day's open, high and low) and the option strikes of the pasted table, plus the ATM strikes of its
+nearest expiry (`option_greeks` mode: LTP, delta and IV on every tick), and loads daily candles from its historical-candle API (ten years per request). The
 WebSocket address is fetched from Upstox's authorize endpoint on each connect (the feed URL redirects there, which
 a WebSocket can't follow). It opens while a page needs it, reconnects with backoff (2s up to a minute) when it
 drops, and closes when no page is open. Pages get at most four updates a second. Upstox needs

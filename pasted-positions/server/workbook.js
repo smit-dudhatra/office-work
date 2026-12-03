@@ -95,12 +95,14 @@ function noData(sheet, where) {
 }
 
 /**
- * POST /api/workbook/read { path, sheet, since? } → { source, token, sheets: [table] }, or { source, token,
+ * POST /api/workbook/read { path, sheet, since?, colors? } → { source, token, sheets: [table] }, or { source, token,
  * unchanged: true } when the sheet is as it was when `since` (a token from an earlier read) was given.
+ * `colors: false` skips Excel's conditional-formatting colours, for a sheet read only for its values (a saved file's
+ * fills cost nothing extra, so they still come).
  * source = { kind: 'path', path, name, sheet, via: 'excel' | 'file', readAt, modifiedAt? }.
  * While Excel is busy, a follow-up read (with `since`) throws ExcelBusyError; a first read falls back to the file.
  */
-export async function readSheet({ path: input, sheet, since } = {}) {
+export async function readSheet({ path: input, sheet, since, colors } = {}) {
   const file = cleanPath(input);
   if (typeof sheet !== 'string' || !sheet) throw new ParseError('Choose a sheet to read.');
   const notes = [];
@@ -108,7 +110,7 @@ export async function readSheet({ path: input, sheet, since } = {}) {
 
   // Excel compares its read with the last one itself, so an unchanged sheet isn't sent over
   const sinceHash = typeof since === 'string' && since.startsWith(EXCEL_TOKEN) ? since.slice(EXCEL_TOKEN.length) : null;
-  const live = await askExcel(() => excelSheet(file, sheet, sinceHash), notes, Boolean(since));
+  const live = await askExcel(() => excelSheet(file, sheet, sinceHash, colors !== false), notes, Boolean(since));
   if (live) {
     if (!live.found) {
       throw new ParseError(`There is no sheet "${sheet}" in ${path.basename(file)}. Choose another sheet.`);

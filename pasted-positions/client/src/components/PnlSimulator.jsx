@@ -5,6 +5,7 @@ import {
   SIMULATOR_EDGE,
   SIMULATOR_STEP,
   breakevenText,
+  closesLabel,
   joinAnd,
   levelText,
   percentFrom,
@@ -15,29 +16,10 @@ const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const EDGE_PERCENT = `${SIMULATOR_EDGE * 100}%`;
 /** NIFTY close, P&L and the close's distance from the LTP; the dividers span them all. */
 const COLUMNS = 3;
+/** The two sides of the LTP, in the order they're shown. */
+const SIDES = ['below', 'above'];
 
 const money = (value) => formatCell(value, TWO_DECIMALS);
-
-/**
- * Closes as runs of neighbours: "24,800 – 25,700", or "24,350 and 26,000 – 26,200". A run that reaches the end of
- * the table, where the P&L stays the same past it, is open-ended: "≥ 26,000", "≤ 24,550".
- */
-function closesLabel(closes, { rows, flatBelow, flatAbove }) {
-  const runs = [];
-  for (const close of closes) {
-    const run = runs[runs.length - 1];
-    if (run && close - run[1] === SIMULATOR_STEP) run[1] = close;
-    else runs.push([close, close]);
-  }
-  const [first, last] = [rows[0].close, rows[rows.length - 1].close];
-  return joinAnd(
-    runs.map(([from, to]) => {
-      if (from === first && flatBelow) return `≤ ${levelText(to)}`;
-      if (to === last && flatAbove) return `≥ ${levelText(from)}`;
-      return from === to ? levelText(from) : `${levelText(from)} – ${levelText(to)}`;
-    }),
-  );
-}
 
 /**
  * The highest and lowest P&L with every close that makes it, or [] when there is nothing to mark (no P&L, or the
@@ -88,21 +70,28 @@ function BreakevenFact({ breakeven, ltp }) {
  * every 50 points, closed until the user opens it. The close(s) with the highest P&L are green and the lowest red,
  * ties included, and a divider marks each breakeven. A badge marks the NIFTY LTP between the closes either side of
  * it, pinned to the table's top or bottom edge while that spot is scrolled out of view, and the table scrolls to it
- * on open. `simulation` is what simulate() returns, with `nearestExpiry` and `expiries` (how many there are); `ltp` is
- * the NIFTY LTP (null while unknown), for the badge and the breakevens' distance.
+ * on open. The highest P&L below the LTP and above it get a green bar (unless they're the highest overall, already
+ * green). With the Total sheet's booked P&L added (`simulation.booked`), a tag says so.
+ * `simulation` is what simulate() returns, with `nearestExpiry` and `expiries` (how many there are); `ltp` is
+ * the NIFTY LTP (null while unknown), for the badge and the breakevens' distance; `around` is what maxProfitAround()
+ * gives (null while the LTP is unknown).
  */
-export default function PnlSimulator({ simulation, ltp }) {
-  const { low, high, rows, best, worst, missing, nearestExpiry, expiries, breakeven } = simulation;
+export default function PnlSimulator({ simulation, ltp, around }) {
+  const { low, high, rows, best, worst, missing, nearestExpiry, expiries, breakeven, booked } = simulation;
   const marks = extremes(simulation);
+  const sides = around ? SIDES.filter((side) => around[side]).map((side) => ({ side, ...around[side] })) : [];
+  const sideBest = new Set(sides.flatMap((mark) => mark.closes));
   const scrollRef = useRef(null);
   const ltpRef = useRef(null);
   const settling =
     expiries > 1
       ? `the ${expiryLabel(nearestExpiry)} options settle at what they are`
       : 'every option settles at what it is';
-  const rowClass = (pnl) => {
+  const rowClass = (close, pnl) => {
     if (!marks.length) return undefined;
-    return pnl === best ? 'is-best' : pnl === worst ? 'is-worst' : undefined;
+    if (pnl === best) return 'is-best';
+    if (pnl === worst) return 'is-worst';
+    return sideBest.has(close) ? 'is-side-best' : undefined;
   };
   // The breakevens and the LTP, in rising order
   const markers = [
@@ -148,6 +137,11 @@ export default function PnlSimulator({ simulation, ltp }) {
     <details className="sim-details" onToggle={onToggle}>
       <summary>
         P&amp;L simulator
+        {booked !== null && (
+          <span className="booked-tag" title="Every close's P&L includes the booked P&L (Total sheet or typed by hand)">
+            + booked {money(booked)}
+          </span>
+        )}
         <span className="sim-meta">
           NIFTY close {levelText(rows[0].close)} – {levelText(rows[rows.length - 1].close)}
           {expiries > 1 && ` on ${expiryLabel(nearestExpiry)}`}
@@ -162,6 +156,12 @@ export default function PnlSimulator({ simulation, ltp }) {
           <span key={mark.key} className="sim-meta">
             {mark.label} <span className={signClass(mark.value)}>{money(mark.value)}</span> @ NIFTY{' '}
             <span className="sim-at">{closesLabel(mark.closes, simulation)}</span>
+          </span>
+        ))}
+        {sides.map((mark) => (
+          <span key={mark.side} className="sim-meta">
+            {mark.label} {mark.side} LTP <span className={signClass(mark.value)}>{money(mark.value)}</span> @ NIFTY{' '}
+            <span className="sim-at">{mark.at}</span> · {mark.distances}
           </span>
         ))}
       </summary>
@@ -183,7 +183,7 @@ export default function PnlSimulator({ simulation, ltp }) {
               {rows.map(({ close, pnl }, i) => (
                 <Fragment key={close}>
                   {dividers(i === 0 ? -Infinity : rows[i - 1].close, close)}
-                  <tr className={rowClass(pnl)}>
+                  <tr className={rowClass(close, pnl)}>
                     <td className="num">{levelText(close)}</td>
                     <td className={`num ${signClass(pnl)}`.trim()}>{pnl === null ? '—' : money(pnl)}</td>
                     <td className="num sim-pct">{ltp === null ? '—' : percentFrom(close, ltp)}</td>
@@ -210,6 +210,13 @@ export default function PnlSimulator({ simulation, ltp }) {
               {closesLabel(mark.closes, simulation)}
             </li>
           ))}
+          {sides.map((mark) => (
+            <li key={mark.side}>
+              <span className="sim-swatch is-side-best" aria-hidden="true" />
+              {mark.label} {mark.side} the LTP <strong className={signClass(mark.value)}>{money(mark.value)}</strong> at
+              NIFTY {mark.at} · {mark.distances}
+            </li>
+          ))}
           <li>
             Closes from {EDGE_PERCENT} below the lowest strike ({levelText(low)}) to {EDGE_PERCENT} above the highest (
             {levelText(high)}), rounded to the nearest {SIMULATOR_STEP}, every {SIMULATOR_STEP} points
@@ -219,6 +226,13 @@ export default function PnlSimulator({ simulation, ltp }) {
             ₹{OTM_EXPIRY_VALUE.toFixed(2)} out of the money
             {expiries > 1 && '; later expiries stay at their live LTP, since they would still be trading'}
           </li>
+          {booked !== null && (
+            <li>
+              Every close includes the booked P&amp;L (the Total sheet&rsquo;s, or the amount typed by hand),{' '}
+              <strong className={signClass(booked)}>{money(booked)}</strong>, and so do the max profit / loss and the
+              breakevens
+            </li>
+          )}
           <li>
             Breakevens are exact (not rounded to {SIMULATOR_STEP}), even outside the table&rsquo;s range
           </li>

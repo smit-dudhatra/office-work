@@ -39,7 +39,20 @@ let retryTimer = null;
 let pushTimer = null;
 let statusTimer = null;
 
+const ltpListeners = new Set();
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The latest NIFTY 50 LTP (null before the first tick or quote). */
+export function niftyLtp() {
+  return today?.ltp ?? null;
+}
+
+/** Calls `listener(ltp)` on every NIFTY 50 price the daily analysis gets; returns a function that stops it. */
+export function onNiftyLtp(listener) {
+  ltpListeners.add(listener);
+  return () => ltpListeners.delete(listener);
+}
 
 /** Monday of the week of a "2026-10-30" date. */
 function weekStart(date) {
@@ -258,6 +271,7 @@ function setToday(next) {
   today = next;
   seen = noteSession(seen, next);
   pushTimer ??= setTimeout(push, PUSH_MS);
+  for (const listener of ltpListeners) listener(next.ltp);
 }
 
 function onTick(tick) {

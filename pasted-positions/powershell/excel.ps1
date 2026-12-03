@@ -3,7 +3,7 @@
 # One JSON request per line on stdin, one JSON reply per line on stdout (ASCII only, so the console code page
 # doesn't matter):
 #   { id, op: 'sheets', path }       -> { id, open: false } | { id, open: true, name, sheets: [{ name, hidden }] }
-#   { id, op: 'read', path, sheet, since? }
+#   { id, op: 'read', path, sheet, since?, colors? }
 #                                    -> { id, open: false } | { id, open: true, found: false }
 #                                     | { id, open: true, found: true, name, sheet, hash, unchanged: true }
 #                                     | { id, open: true, found: true, name, sheet, hash, top, left, xml, cf, cfPartial }
@@ -18,6 +18,8 @@
 # differ, the result is reused while the sheet is unchanged, and probing stops after $CF_BUDGET_MS (`cfPartial`).
 # `hash` identifies what was read; when it equals `since` (the hash of the caller's last read) and the colours are
 # known, the reply is just `unchanged`, so an unchanged sheet isn't sent again.
+# With `colors: false` the conditional-formatting colours aren't looked at (`cf` is empty), for a sheet read only
+# for its values: Excel then only exports the cells.
 #
 # A workbook counts as open when Excel has registered its path in the Running Object Table, so any Excel window
 # counts, and nothing is ever opened or started.
@@ -199,7 +201,7 @@ function Add-Fills($ws, $state, [int]$r0, [int]$c0, [int]$r1, [int]$c1) {
   }
 }
 
-function Read-Sheet([string]$path, [string]$sheetName, [string]$since) {
+function Read-Sheet([string]$path, [string]$sheetName, [string]$since, [bool]$colors) {
   $script:step = 'finding the sheet'
   $wb = Find-Workbook $path
   if ($null -eq $wb) { return @{ open = $false } }
@@ -244,6 +246,22 @@ function Read-Sheet([string]$path, [string]$sheetName, [string]$since) {
   $xml = $range.Value(11)
   Assert-Answered $xml
   $xml = [string]$xml
+
+  # Values only: no conditional-formatting colours to look for, so the cells are the whole read
+  if (-not $colors) {
+    $hash = Get-Hash $xml
+    $reply = @{ open = $true; found = $true; name = $bookName; sheet = $wsName; hash = $hash }
+    if ($since -ceq $hash) {
+      $reply.unchanged = $true
+    } else {
+      $reply.top = $top
+      $reply.left = $left
+      $reply.xml = $xml
+      $reply.cf = @()
+      $reply.cfPartial = $false
+    }
+    return $reply
+  }
 
   # Cells with conditional formatting, as "I4:I43,A10:K12"
   $script:step = 'finding conditional formatting'
@@ -305,7 +323,8 @@ function Invoke-Request($request) {
     try {
       switch ($request['op']) {
         'sheets' { return Get-Sheets $request['path'] }
-        'read' { return Read-Sheet $request['path'] $request['sheet'] $request['since'] }
+        # `colors` left out means true
+        'read' { return Read-Sheet $request['path'] $request['sheet'] $request['since'] ($request['colors'] -ne $false) }
         default { return @{ error = "Unknown op: $($request['op'])" } }
       }
     } catch {

@@ -1,21 +1,29 @@
 import { useMemo, useState } from 'react';
+import { bookedPnl, parseAmount } from '../lib/booked.js';
 import { downloadFile, formatCell, isSignColored, isSummable, roundTo, signClass, toCsv } from '../lib/columns.js';
+import { decayCells, DECAY_COLUMNS, decayedSells, decayTotalCells, optionText } from '../lib/decay.js';
 import { fillStyle } from '../lib/fills.js';
 import { expiryOrder, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
+import { emptyMoneyness, formatMoneyness, intrinsicValue, MONEYNESS_UNITS, moneynessRows } from '../lib/moneyness.js';
 import { firstSold, niftyRows } from '../lib/niftyNow.js';
 import { formatPoints, pointsRows } from '../lib/points.js';
-import { simulate } from '../lib/simulator.js';
+import { maxProfitAround, simulate, withBooked } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
+import { atmIv, probabilityTable, sdTable, standardDeviation } from '../lib/stdDev.js';
 import { useLiveGreeks } from '../lib/useLiveGreeks.js';
 import { useLotSizes } from '../lib/useLotSizes.js';
 import { useMargin } from '../lib/useMargin.js';
+import BookedPnl, { useAddBooked, useManualBooked } from './BookedPnl.jsx';
+import DecayedSells, { useDecayThreshold } from './DecayedSells.jsx';
 import DeltaSummary from './DeltaSummary.jsx';
 import LotsTable, { LotsNote } from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
+import MoneynessTable, { MoneynessNote, useMoneynessUnit } from './MoneynessTable.jsx';
 import PnlSimulator from './PnlSimulator.jsx';
 import PointsTable, { PointsNote } from './PointsTable.jsx';
+import StdDevTable, { useClock } from './StdDevTable.jsx';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -28,6 +36,7 @@ const DELTA_COLUMNS = [
 ];
 const PNL_COLUMN = { key: 'pnl', label: 'Live P&L', type: 'number', decimals: 2 };
 const NO_FLIPS = new Set();
+const NO_TOTAL_SHEET = { state: 'off' };
 
 function isEmpty(value) {
   return value === null || value === '';
@@ -127,8 +136,11 @@ function SortIcon({ dir }) {
   );
 }
 
-/** `nifty` is the latest NIFTY 50 daily update (null until there is one). */
-export default function DataTable({ sheet, title, exportName, onClear, nifty = null }) {
+/**
+ * `nifty` is the latest NIFTY 50 daily update (null until there is one). `totalSheet` is the workbook's "Total" sheet
+ * of closed trades, from useTotalSheet, for the booked P&L.
+ */
+export default function DataTable({ sheet, title, exportName, onClear, nifty = null, totalSheet = NO_TOTAL_SHEET }) {
   const { columns, rows, notes, fills, headerFills } = sheet;
   const niftyLtp = nifty?.ltp ?? null;
   const [query, setQuery] = useState('');
@@ -153,7 +165,13 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
         : [],
     [positions, prices],
   );
-  const live = useLiveGreeks(expiries, quotes);
+  // The expiry that settles in the expiry P&L; later ones would still be trading
+  const nearestExpiry = useMemo(
+    () => [...expiries].sort((a, b) => expiryOrder(a) - expiryOrder(b))[0] ?? null,
+    [expiries],
+  );
+  // Its ATM strikes come too, for the ATM IV of the standard deviation
+  const live = useLiveGreeks(expiries, quotes, nearestExpiry);
   useLoginReport('positions', live);
   const lotSizes = useLotSizes(expiries);
   const liveColumns = useMemo(() => (prices ? [...DELTA_COLUMNS, PNL_COLUMN] : DELTA_COLUMNS), [prices]);
@@ -263,29 +281,87 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
     return counts;
   }, [positions, deltas, prices, lotSizes]);
 
-  // The expiry that settles in the expiry P&L; later ones would still be trading
-  const nearestExpiry = useMemo(
-    () => [...expiries].sort((a, b) => expiryOrder(a) - expiryOrder(b))[0] ?? null,
-    [expiries],
-  );
+  // Time value and intrinsic value (at the NIFTY LTP) by option type, BUY + and SELL − (flips included), × lots and
+  // × quantity, for every position whatever the filter. Only with price columns, since the LTP is only fetched then.
+  const moneyness = useMemo(() => {
+    if (!deltas || !prices) return null;
+    const sums = { lots: emptyMoneyness(), qty: emptyMoneyness() };
+    positions.forEach((position, i) => {
+      if (!position) return;
+      const entry = deltas[i];
+      const lotSize = lotSizeOf(position, lotSizes);
+      const sizes = { lots: lotSize ? position.quantity / lotSize : null, qty: position.quantity };
+      // Its price or NIFTY not in yet; Angel One having no price for it is a missing row instead
+      const waiting = (entry.ltp === null && !entry.priced) || niftyLtp === null;
+      const intrinsic = niftyLtp === null ? null : intrinsicValue(position, niftyLtp);
+      const sign = entry.buy ? 1 : -1;
+      for (const { key } of MONEYNESS_UNITS) {
+        const sum = sums[key];
+        const size = sizes[key];
+        if (entry.ltp === null || intrinsic === null || size === null) {
+          if (waiting || (size === null && lotSizes === null)) sum.pending = true;
+          else sum.missing += 1;
+          continue;
+        }
+        sum[position.type].intrinsic += sign * intrinsic * size;
+        sum[position.type].time += sign * (entry.ltp - intrinsic) * size;
+      }
+    });
+    return sums;
+  }, [positions, deltas, prices, lotSizes, niftyLtp]);
+  const [moneynessUnit, setMoneynessUnit] = useMoneynessUnit();
+
+  // SELL positions (flips included) whose live LTP is more than the slider's % below their sell price, every position
+  // whatever the filter. Only with price columns (the LTP is only fetched then) and at least one SELL.
+  const [decayThreshold, setDecayThreshold] = useDecayThreshold();
+  const decay = useMemo(() => {
+    if (!deltas || !prices) return null;
+    const found = decayedSells(positions, deltas, decayThreshold, (p) => lotSizeOf(p, lotSizes), lotSizes === null);
+    return found.sells ? found : null;
+  }, [positions, deltas, prices, decayThreshold, lotSizes]);
+
+  // Booked P&L: the P&L of the Total sheet's rows of the nearest expiry, added up (`sum`, null until it has been
+  // read; state 'off' when there's no Total sheet to read), or an amount typed by hand for that expiry, used instead
+  // while Manual is ticked. `amount` is the one that counts, null when there's none. null without positions.
+  const [manualBooked, setManualBooked] = useManualBooked(nearestExpiry);
+  const booked = useMemo(() => {
+    if (!nearestExpiry) return null;
+    const sum = totalSheet.table ? bookedPnl(totalSheet.table, nearestExpiry) : null;
+    const amount = manualBooked.on ? parseAmount(manualBooked.text) : sum && !sum.missing ? sum.pnl : null;
+    return {
+      state: totalSheet.state,
+      sheet: totalSheet.sheet ?? null,
+      message: totalSheet.message ?? '',
+      sum,
+      amount,
+    };
+  }, [totalSheet, nearestExpiry, manualBooked.on, manualBooked.text]);
+  // With the box ticked (remembered in this browser), it's added to the expiry P&L, and so to the simulator, its max
+  // profit below / above the LTP and the breakevens. null when not added, or there's no amount to add.
+  const [addBooked, setAddBooked] = useAddBooked();
+  const addedBooked = addBooked ? (booked?.amount ?? null) : null;
 
   // P&L if NIFTY expired at its LTP now: the nearest expiry's options at their expiry value, later ones at their
-  // live LTP. { pnl, missing }: rows with no entry price (or, for a later expiry, no live price) are left out.
-  const expiry = useMemo(
-    () =>
-      deltas && prices && niftyLtp !== null
-        ? settledPnl(positions, deltas, nearestExpiry, niftyLtp)
-        : { pnl: null, missing: 0 },
-    [deltas, prices, positions, nearestExpiry, niftyLtp],
-  );
+  // live LTP, plus the booked P&L when added. { pnl, missing }: rows with no entry price (or, for a later expiry, no
+  // live price) are left out.
+  const expiry = useMemo(() => {
+    if (!deltas || !prices || niftyLtp === null) return { pnl: null, missing: 0 };
+    const settled = settledPnl(positions, deltas, nearestExpiry, niftyLtp);
+    return { ...settled, pnl: withBooked(settled.pnl, addedBooked) };
+  }, [deltas, prices, positions, nearestExpiry, niftyLtp, addedBooked]);
 
   // The same settlement at every NIFTY close from 1% below the lowest strike to 1% above the highest
   const simulation = useMemo(
     () =>
       deltas && prices
-        ? { ...simulate(positions, deltas, nearestExpiry), nearestExpiry, expiries: expiries.length }
+        ? { ...simulate(positions, deltas, nearestExpiry, addedBooked), nearestExpiry, expiries: expiries.length }
         : null,
-    [deltas, prices, positions, nearestExpiry, expiries],
+    [deltas, prices, positions, nearestExpiry, expiries, addedBooked],
+  );
+  // Its highest P&L at the closes below the NIFTY LTP and at those above it
+  const aroundLtp = useMemo(
+    () => (simulation ? maxProfitAround(simulation, niftyLtp) : null),
+    [simulation, niftyLtp],
   );
 
   // SELL positions (flips included) with their live LTP, for the first CE / PE in the header and the JPEG
@@ -300,6 +376,32 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
   );
   const first = useMemo(() => firstSold(sold, niftyLtp), [sold, niftyLtp]);
 
+  // 1 SD / 2 SD of NIFTY to the nearest expiry from its ATM IV, and the probabilities on that expiry: its first SELL
+  // CE / PE ending in the money, and a profit (between the breakevens)
+  const now = useClock();
+  const atm = useMemo(
+    () => (nearestExpiry ? atmIv(live.greeks[nearestExpiry]?.strikes, niftyLtp) : null),
+    [live.greeks, nearestExpiry, niftyLtp],
+  );
+  const firstToSettle = useMemo(
+    () => firstSold(sold.filter((leg) => leg.expiry === nearestExpiry), niftyLtp),
+    [sold, nearestExpiry, niftyLtp],
+  );
+  const stdDev = useMemo(
+    () =>
+      nearestExpiry
+        ? standardDeviation({
+            expiry: nearestExpiry,
+            ltp: niftyLtp,
+            atm,
+            now,
+            first: firstToSettle,
+            breakeven: simulation?.breakeven ?? null,
+          })
+        : null,
+    [nearestExpiry, niftyLtp, atm, now, firstToSettle, simulation],
+  );
+
   // Net delta of every position, whatever the filter
   const net = useMemo(() => {
     if (!deltas) return null;
@@ -310,7 +412,10 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       pnl: sumOf(entries, 'pnl'),
       expiryPnl: expiry.pnl,
       missingExpiry: expiry.missing,
+      // The booked P&L added to the expiry P&L, max profit below / above the LTP and breakeven: they say so
+      withBooked: addedBooked !== null,
       breakeven: simulation?.breakeven ?? null,
+      aroundLtp,
       first,
       spot: niftyLtp,
       nearestExpiry,
@@ -321,7 +426,7 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       buys: entries.filter((entry) => entry.buy).length,
       sells: entries.filter((entry) => !entry.buy).length,
     };
-  }, [deltas, prices, expiry, simulation, first, niftyLtp, nearestExpiry, expiries]);
+  }, [deltas, prices, expiry, addedBooked, simulation, aroundLtp, first, niftyLtp, nearestExpiry, expiries]);
   // The oldest of the expiries' updates
   const updatedAt = expiries.map((expiry) => live.greeks[expiry]?.fetchedAt).filter(Boolean).sort()[0];
 
@@ -468,10 +573,78 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
         footer: line(total),
       });
     }
+    // Both units, whichever the screen shows
+    if (moneyness) {
+      for (const { key } of MONEYNESS_UNITS) {
+        const sums = moneyness[key];
+        const [ce, pe, total] = moneynessRows(sums);
+        const line = (row) => [
+          { text: row.label, bold: true },
+          ...[row.time, row.intrinsic, row.total].map((value, k) => ({
+            text: formatMoneyness(sums, value),
+            numeric: true,
+            bold: k === 2,
+          })),
+        ];
+        below.push({
+          header: [`Moneyness (${key})`, 'Time Value', 'Intrinsic Value', 'Total'].map((text, k) => ({
+            text,
+            numeric: k > 0,
+          })),
+          rows: [line(ce), line(pe)],
+          footer: line(total),
+        });
+      }
+    }
+    // The standard deviation and the probabilities on the expiry, worked out at the time of the snapshot
+    if (stdDev) {
+      const state = standardDeviation({ ...stdDev, now: Date.now() });
+      const sd = sdTable(state);
+      below.push({
+        header: [`Std Deviation\n${sd.basis}`, 'Points', 'Lower', 'Upper', 'Probability'].map((text, k) => ({
+          text,
+          numeric: k > 0,
+        })),
+        rows: sd.rows.map((row) => [
+          { text: row.label, bold: true },
+          ...[row.points, row.lower, row.upper, row.probability].map((text, k) => ({ text, numeric: true, bold: k === 3 })),
+        ]),
+      });
+      const odds = probabilityTable(state);
+      below.push({
+        header: [odds.heading, 'NIFTY', 'SD away', 'Probability'].map((text, k) => ({ text, numeric: k > 0 })),
+        rows: odds.rows.map((row) => [
+          { text: row.label, bold: true },
+          { text: row.level },
+          { text: row.sds, numeric: true },
+          { text: row.probability, numeric: true, bold: true },
+        ]),
+      });
+    }
     below.push({
       rows: niftyRows(nifty, { sold }).map(([label, value]) => [{ text: label, bold: true }, { text: value }]),
     });
-    downloadFile(`${exportName}.jpeg`, await tableSnapshot([[{ header, rows: body, footer }], below]), 'image/jpeg');
+    const layout = [[{ header, rows: body, footer }], below];
+    // The decayed sells at the slider's %, on a line of their own (too wide to sit beside the summaries)
+    if (decay) {
+      const cellsOf = (label, cells, bold = false) => [
+        { text: label, bold: true },
+        ...cells.map((cell) => ({ text: cell.text, numeric: true, sign: cell.sign, bold })),
+      ];
+      const decayRows = decay.rows.length
+        ? decay.rows.map((row) => cellsOf(optionText(row), decayCells(row, lotSizes === null)))
+        : [cellsOf('None', DECAY_COLUMNS.map(() => ({ text: '', sign: '' })))];
+      layout.push([
+        {
+          header: [`SELL decayed > ${decayThreshold}%`, ...DECAY_COLUMNS.map((column) => column.label)].map(
+            (text, k) => ({ text, numeric: k > 0 }),
+          ),
+          rows: decayRows,
+          footer: cellsOf('Total', decayTotalCells(decay)),
+        },
+      ]);
+    }
+    downloadFile(`${exportName}.jpeg`, await tableSnapshot(layout), 'image/jpeg');
   }
 
   const countLabel =
@@ -513,16 +686,41 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
       </div>
 
       {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} />}
+      {net && booked && (
+        <BookedPnl
+          booked={booked}
+          expiry={nearestExpiry}
+          livePnl={net.pnl}
+          hasPrices={net.hasPrices}
+          manual={manualBooked}
+          onManual={setManualBooked}
+          added={addBooked}
+          onAdded={setAddBooked}
+        />
+      )}
       {net && <MarginDetails margin={margin} />}
       {lotCounts && (
         <section className="lots-summary" aria-label="Lots and points by side and option type">
           <LotsTable lots={lotCounts} />
           {pointCounts && <PointsTable points={pointCounts} />}
+          {moneyness && (
+            <MoneynessTable sums={moneyness[moneynessUnit]} unit={moneynessUnit} onUnit={setMoneynessUnit} />
+          )}
+          {stdDev && <StdDevTable state={stdDev} />}
           <LotsNote lots={lotCounts} />
           {pointCounts && <PointsNote points={pointCounts} />}
+          {moneyness && <MoneynessNote sums={moneyness[moneynessUnit]} unit={moneynessUnit} />}
         </section>
       )}
-      {simulation && <PnlSimulator simulation={simulation} ltp={niftyLtp} />}
+      {decay && (
+        <DecayedSells
+          decay={decay}
+          threshold={decayThreshold}
+          onThreshold={setDecayThreshold}
+          lotSizesPending={lotSizes === null}
+        />
+      )}
+      {simulation && <PnlSimulator simulation={simulation} ltp={niftyLtp} around={aroundLtp} />}
 
       {notes.length > 0 && (
         <ul className="notes">

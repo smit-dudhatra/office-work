@@ -613,6 +613,91 @@ kbd {
   font-size: 13px;
 }
 
+/* ------------------------------------------------ booked P&L (Total sheet) */
+
+.booked-section {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 32px;
+  margin: 10px 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.booked-add {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 52ch;
+  font-size: 13px;
+}
+
+/* A checkbox with its text: the add-to box, and Manual's */
+.booked-check {
+  cursor: pointer;
+}
+
+.booked-check input[type='checkbox'] {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.booked-check:has(input:disabled) {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.booked-check input:disabled {
+  cursor: not-allowed;
+}
+
+/* Manual booked P&L: its box in the label row, the amount where the figures are */
+.booked-manual .booked-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.booked-manual .booked-check input[type='checkbox'] {
+  margin: 0;
+}
+
+.booked-input {
+  display: block;
+  width: 15ch;
+  padding: 4px 9px;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.booked-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.booked-input[aria-invalid='true'] {
+  border-color: var(--neg);
+}
+
+/* "+ booked" on a figure that includes the booked P&L */
+.booked-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .side-tag {
   appearance: none;
   min-width: 46px;
@@ -838,6 +923,12 @@ kbd {
   box-shadow: inset 3px 0 0 var(--neg);
 }
 
+/* The highest P&L below the LTP and above it, when it isn't the highest overall: a green bar, no fill */
+.sim-table tbody tr.is-side-best > :first-child {
+  box-shadow: inset 3px 0 0 var(--pos);
+  font-weight: 650;
+}
+
 /* The NIFTY price of the max profit / loss, in the simulator's row */
 .sim-at {
   color: var(--text);
@@ -915,6 +1006,10 @@ kbd {
   box-shadow: inset 2px 0 0 var(--neg);
 }
 
+.sim-swatch.is-side-best {
+  box-shadow: inset 2px 0 0 var(--pos);
+}
+
 .sim-swatch.is-breakeven {
   background: var(--accent-soft);
   box-shadow: inset 0 0 0 1px var(--accent);
@@ -988,6 +1083,148 @@ kbd {
   display: inline-block;
   text-align: center;
   cursor: default;
+}
+
+/* Standard deviation: the IV and time left under the table's name, and NIFTY levels as text */
+.sd-basis {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.lots-table.sd-table td.sd-level {
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* Lots | Qty switch in the moneyness table's corner */
+.unit-toggle {
+  display: inline-flex;
+  margin-left: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.unit-toggle button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 0 8px;
+  cursor: pointer;
+}
+
+.unit-toggle button + button {
+  border-left: 1px solid var(--border-strong);
+}
+
+.unit-toggle button:hover {
+  color: var(--text);
+}
+
+.unit-toggle button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ------------------------------------------- sells decayed more than x % */
+
+.decay-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.decay-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  font-size: 13px;
+}
+
+.decay-title {
+  font-weight: 600;
+}
+
+.decay-slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-muted);
+}
+
+.decay-slider input[type='range'] {
+  width: 220px;
+  max-width: 48vw;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.decay-value {
+  min-width: 4ch;
+  color: var(--accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.decay-meta {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.decay-scroll {
+  max-width: 100%;
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.decay-table {
+  width: auto;
+  font-size: 13px;
+}
+
+.decay-table thead th {
+  z-index: 2;
+  padding: 6px 14px;
+}
+
+.decay-table td,
+.decay-table tfoot th {
+  padding: 4px 14px;
+}
+
+.decay-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.decay-table td.decay-n {
+  color: var(--text-muted);
+}
+
+.decay-table td.decay-type {
+  font-weight: 600;
+}
+
+.decay-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 /* A price from the live feed, not the pasted sheet */

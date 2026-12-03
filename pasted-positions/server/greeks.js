@@ -1,4 +1,5 @@
 import { nfoLtps, optionGreeks } from './angel.js';
+import { niftyLtp, onNiftyLtp } from './daily.js';
 import { niftyOptionTokens } from './instruments.js';
 import { feedStatus, onSourceChange, sourceInfo, watch } from './feed.js';
 import { marketOpen } from './market.js';
@@ -9,6 +10,8 @@ import { marketOpen } from './market.js';
 // - `ltps`: prices of the strikes a page holds, tick by tick from the live feed (see feed.js). Upstox sends a
 //   snapshot of each when it subscribes, so prices show outside market hours too; on Angel one REST quote does.
 // - `status` (greeks, with the source in use) and `feed` (the live feed).
+// A page can also ask for the at-the-money strikes of one of its expiries (`atm`), for the ATM IV: the strike
+// nearest the NIFTY 50 LTP and the ones either side of it, CE and PE, come in `greeks` and `ltps` like its own.
 
 const UNDERLYING = 'NIFTY';
 // One request returns the whole chain for an expiry. Angel publishes no limit for this endpoint.
@@ -22,8 +25,13 @@ const MAX_EXPIRIES = 10;
 // "27OCT2026:22050PE", an option to get the price of
 const QUOTE_RE = /^(\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{4}):(\d+(?:\.\d+)?)(CE|PE)$/;
 const MAX_QUOTES = 200;
+// NIFTY strikes near the money are 50 points apart. The ATM window is the strike nearest the LTP and one either
+// side; it moves only once the LTP is more than a strike away from its centre, so a NIFTY hovering halfway between
+// two strikes doesn't resubscribe on every tick, and the strike nearest the LTP is always in it.
+const ATM_STEP = 50;
 
-const clients = new Set(); // { res, expiries: Set<string>, quotes: Map<expiry, Set<'22050PE'>> }
+const clients = new Set(); // { res, expiries: Set<string>, quotes: Map<expiry, Set<'22050PE'>>, atm: expiry | null }
+let atmCenter = null; // the strike the ATM window is centred on; null until NIFTY has a price
 const latest = new Map(); // expiry → last `greeks` payload
 let status = { state: 'connecting', message: '', ...sourceInfo() };
 let timer = null;
@@ -75,17 +83,35 @@ function wantedExpiries() {
   return new Set([...clients].flatMap((client) => [...client.expiries]));
 }
 
-/** expiry → strikes ('22050PE') whose price some open page wants. */
+/** The ATM window's strikes ('25650CE'…), CE and PE; none until NIFTY has a price. */
+function atmStrikes() {
+  if (atmCenter === null) return [];
+  return [atmCenter - ATM_STEP, atmCenter, atmCenter + ATM_STEP].flatMap((strike) => [`${strike}CE`, `${strike}PE`]);
+}
+
+/** expiry → strikes ('22050PE') whose price some open page wants, its ATM window included. */
 function wantedQuotes() {
   const wanted = new Map();
+  const add = (expiry, keys) => {
+    if (!wanted.has(expiry)) wanted.set(expiry, new Set());
+    for (const key of keys) wanted.get(expiry).add(key);
+  };
+  const atm = atmStrikes();
   for (const client of clients) {
-    for (const [expiry, keys] of client.quotes) {
-      if (!wanted.has(expiry)) wanted.set(expiry, new Set());
-      for (const key of keys) wanted.get(expiry).add(key);
-    }
+    for (const [expiry, keys] of client.quotes) add(expiry, keys);
+    if (client.atm && atm.length) add(client.atm, atm);
   }
   return wanted;
 }
+
+/** Moves the ATM window once the NIFTY LTP is more than a strike from its centre, and resubscribes. */
+function followNifty(ltp) {
+  if (!(ltp > 0) || (atmCenter !== null && Math.abs(ltp - atmCenter) <= ATM_STEP)) return;
+  atmCenter = Math.round(ltp / ATM_STEP) * ATM_STEP;
+  if ([...clients].some((client) => client.atm)) syncQuotes();
+}
+
+onNiftyLtp(followNifty);
 
 function unpriced() {
   return [...wantedQuotes()].some(([expiry, keys]) => [...keys].some((key) => !prices.get(expiry)?.has(key)));
@@ -231,7 +257,10 @@ export function refreshGreeks() {
   syncQuotes();
 }
 
-/** GET /api/greeks/stream?expiries=27OCT2026,03NOV2026&quotes=27OCT2026:22050PE,03NOV2026:24850CE */
+/**
+ * GET /api/greeks/stream?expiries=27OCT2026,03NOV2026&quotes=27OCT2026:22050PE,03NOV2026:24850CE&atm=27OCT2026
+ * `atm` (optional, one of `expiries`) also sends the ATM window of that expiry.
+ */
 export function streamGreeks(req, res) {
   const expiries = String(req.query.expiries ?? '')
     .toUpperCase()
@@ -258,8 +287,10 @@ export function streamGreeks(req, res) {
     Connection: 'keep-alive',
   });
   res.write('retry: 3000\n\n');
-  const client = { res, expiries: new Set(expiries), quotes };
+  const atm = String(req.query.atm ?? '').toUpperCase();
+  const client = { res, expiries: new Set(expiries), quotes, atm: expiries.includes(atm) ? atm : null };
   clients.add(client);
+  if (client.atm) followNifty(niftyLtp()); // the daily analysis may have the LTP already
   send(client, 'status', status);
   send(client, 'feed', feedStatus());
   for (const expiry of expiries) {

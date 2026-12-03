@@ -35,8 +35,21 @@ function expiryTitle(net) {
   return (
     `If NIFTY 50 expired at ${formatCell(net.spot, TWO_DECIMALS)} (its LTP now), ${settles} would be worth what they ` +
     `are in the money (CE: NIFTY − strike, PE: strike − NIFTY), or ₹${OTM_EXPIRY_VALUE.toFixed(2)} out of the money.` +
-    later
+    later +
+    (net.withBooked ? `\n${BOOKED_NOTE}` : '')
   );
+}
+
+const BOOKED_NOTE =
+  'Includes the booked P&L of the box under the header (the Total sheet’s, or the amount typed there by hand).';
+
+/** "+ booked" after a figure's name when the booked P&L is added to it. */
+function BookedTag({ net }) {
+  return net.withBooked ? (
+    <span className="booked-tag" title={BOOKED_NOTE}>
+      + booked
+    </span>
+  ) : null;
 }
 
 /** The hover text of the breakeven: where it's a profit and where a loss, and what the percentages are. */
@@ -54,6 +67,39 @@ function breakevenTitle(net, text) {
     if (text.width) lines.push(`Range: (upper − lower breakeven) ÷ LTP`);
   }
   return lines.join('\n');
+}
+
+/**
+ * The highest expiry P&L on one side of the NIFTY LTP (`side` 'below' / 'above'), from net.aroundLtp: the amount,
+ * and under it the NIFTY close(s) it's made at with their distance from the LTP. '…' while the LTP is unknown, '—'
+ * when the simulator's table has no close on that side.
+ */
+function SideMax({ side, net }) {
+  const mark = net.aroundLtp?.[side] ?? null;
+  const ltp = net.spot === null ? '' : ` (${formatCell(net.spot, TWO_DECIMALS)})`;
+  const title = [
+    `The highest expiry P&L at the NIFTY 50 closes ${side} the LTP${ltp}, every 50 points, as in the P&L simulator. ` +
+      'Every close that makes it is listed, so a flat zone shows whole; ≤ / ≥ means it stays the same past the end of ' +
+      'the simulator’s range.',
+    'Distance: level − LTP, negative below the LTP and positive above it; % = distance ÷ LTP',
+  ].join('\n');
+  return (
+    <div>
+      <dt>
+        {mark?.label ?? 'Max profit'} {side} LTP
+        {net.expiries > 1 && ` (${expiryLabel(net.nearestExpiry)})`}
+        <BookedTag net={net} />
+      </dt>
+      <dd className={['has-tip', mark && signClass(roundTo(mark.value, 2))].filter(Boolean).join(' ')} title={title}>
+        {mark ? formatCell(mark.value, TWO_DECIMALS) : net.aroundLtp ? '—' : '…'}
+        {mark && (
+          <span className="delta-sub">
+            @ {mark.at} · {mark.distances}
+          </span>
+        )}
+      </dd>
+    </div>
+  );
 }
 
 const STRIKE = { type: 'number', decimals: 0 };
@@ -151,6 +197,8 @@ function statusText({ status, message, source }, updatedAt) {
  * Live P&L, margin and net delta of the pasted positions, with the live-data status.
  * `net` is { qty, lots, pnl, hasPrices, missing, missingPnl, buys, sells, breakeven, … } over all rows; qty / lots /
  * pnl are null until greeks and prices arrive, and breakeven (from simulate()) is null without an entry price. Delta follows the greeks poll; LTP and P&L tick with the live feed.
+ * `withBooked` says the Total sheet's booked P&L is added to the expiry P&L, the breakeven and the max profit below /
+ * above the LTP; each then has a "+ booked" tag.
  * `margin` comes from useMargin.
  */
 export default function DeltaSummary({ net, live, updatedAt, margin }) {
@@ -177,6 +225,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
               Expiry P&amp;L
               {net.expiries > 1 && ` (${expiryLabel(net.nearestExpiry)})`}
               {net.spot !== null && ` @ ${formatCell(net.spot, TWO_DECIMALS)}`}
+              <BookedTag net={net} />
             </dt>
             <dd
               className={['has-tip', net.expiryPnl !== null && signClass(roundTo(net.expiryPnl, 2))].filter(Boolean).join(' ')}
@@ -191,6 +240,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
             <dt>
               Breakeven
               {net.expiries > 1 && ` (${expiryLabel(net.nearestExpiry)})`}
+              <BookedTag net={net} />
             </dt>
             <dd className="has-tip" title={breakevenTitle(net, breakeven)}>
               {breakeven.value}
@@ -202,6 +252,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
             </dd>
           </div>
         )}
+        {breakeven && ['below', 'above'].map((side) => <SideMax key={side} side={side} net={net} />)}
         {net.sells > 0 && ['CE', 'PE'].map((type) => <FirstLeg key={type} type={type} net={net} />)}
         <div>
           <dt className="margin-label">
