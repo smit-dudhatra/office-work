@@ -138,9 +138,18 @@ function SortIcon({ dir }) {
 
 /**
  * `nifty` is the latest NIFTY 50 daily update (null until there is one). `totalSheet` is the workbook's "Total" sheet
- * of closed trades, from useTotalSheet, for the booked P&L.
+ * of closed trades, from useTotalSheet, for the booked P&L. `topOi` is the latest top open interest update (from
+ * useLiveOi, null until there is one), for Max CE / PE OI in the header.
  */
-export default function DataTable({ sheet, title, exportName, onClear, nifty = null, totalSheet = NO_TOTAL_SHEET }) {
+export default function DataTable({
+  sheet,
+  title,
+  exportName,
+  onClear,
+  nifty = null,
+  totalSheet = NO_TOTAL_SHEET,
+  topOi = null,
+}) {
   const { columns, rows, notes, fills, headerFills } = sheet;
   const niftyLtp = nifty?.ltp ?? null;
   const [query, setQuery] = useState('');
@@ -685,7 +694,7 @@ export default function DataTable({ sheet, title, exportName, onClear, nifty = n
         </div>
       </div>
 
-      {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} />}
+      {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} topOi={topOi} />}
       {net && booked && (
         <BookedPnl
           booked={booked}

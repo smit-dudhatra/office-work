@@ -1,6 +1,7 @@
 import { formatCell, roundTo, signClass } from '../lib/columns.js';
 import { OTM_EXPIRY_VALUE, expiryLabel } from '../lib/positions.js';
 import { breakevenText, joinAnd, zoneText } from '../lib/simulator.js';
+import { formatLakhs, formatOi } from '../lib/topOi.js';
 
 const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const PERCENT = { type: 'number', decimals: 2, percent: true };
@@ -161,6 +162,34 @@ function FirstLeg({ type, net }) {
   );
 }
 
+/**
+ * Max CE / PE OI: the strike with the most open interest of that side, rank 1 of the Top 3 OI card, with its OI in
+ * lakhs. `oi` is the card's latest update (null until there is one). The expiry is named when it isn't the
+ * positions' nearest one.
+ */
+function MaxOi({ type, oi, nearestExpiry }) {
+  const top = oi?.[type][0] ?? null;
+  const title = oi
+    ? [
+        `The ${type} strike with the most open interest of the ${expiryLabel(oi.expiry)} expiry, among ` +
+          `${formatCell(oi.atm, STRIKE)} (the strike nearest the NIFTY LTP) and ${oi.eachSide} strikes either side ` +
+          `(${formatCell(oi.from, STRIKE)} – ${formatCell(oi.to, STRIKE)}): rank 1 of the Top 3 OI card.`,
+        top ? `OI: ${formatOi(top.oi)} (${formatLakhs(top.oi)}; 1 L = 1,00,000)` : `No ${type} OI yet.`,
+      ].join('\n')
+    : 'Waiting for the open interest of the NIFTY strikes.';
+  return (
+    <div>
+      <dt>
+        Max {type} OI
+        {oi && oi.expiry !== nearestExpiry && ` (${expiryLabel(oi.expiry)})`}
+      </dt>
+      <dd className="has-tip" title={title}>
+        {top ? `${formatCell(top.strike, STRIKE)} · ${formatLakhs(top.oi)}` : '…'}
+      </dd>
+    </div>
+  );
+}
+
 function RefreshIcon() {
   return (
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
@@ -199,9 +228,9 @@ function statusText({ status, message, source }, updatedAt) {
  * pnl are null until greeks and prices arrive, and breakeven (from simulate()) is null without an entry price. Delta follows the greeks poll; LTP and P&L tick with the live feed.
  * `withBooked` says the Total sheet's booked P&L is added to the expiry P&L, the breakeven and the max profit below /
  * above the LTP; each then has a "+ booked" tag.
- * `margin` comes from useMargin.
+ * `margin` comes from useMargin. `topOi` is the latest top open interest update (null until there is one).
  */
-export default function DeltaSummary({ net, live, updatedAt, margin }) {
+export default function DeltaSummary({ net, live, updatedAt, margin, topOi = null }) {
   const figure = (value) => (value === null ? '—' : formatCell(value, TWO_DECIMALS));
   const loading = margin.status === 'loading' || margin.status === 'idle';
   const stale = loading || margin.status === 'waiting';
@@ -254,6 +283,9 @@ export default function DeltaSummary({ net, live, updatedAt, margin }) {
         )}
         {breakeven && ['below', 'above'].map((side) => <SideMax key={side} side={side} net={net} />)}
         {net.sells > 0 && ['CE', 'PE'].map((type) => <FirstLeg key={type} type={type} net={net} />)}
+        {['CE', 'PE'].map((type) => (
+          <MaxOi key={`oi-${type}`} type={type} oi={topOi} nearestExpiry={net.nearestExpiry} />
+        ))}
         <div>
           <dt className="margin-label">
             Margin (NRML)

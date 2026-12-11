@@ -308,6 +308,16 @@ export async function nfoLtps(tokens) {
   return ltps;
 }
 
+/** Open interest of NFO instruments, by symbol token: Map<token, oi>. A token Angel returns none for is left out. */
+export async function nfoOpenInterest(tokens) {
+  const oi = new Map();
+  for (const { symbolToken, opnInterest } of await quotes('FULL', 'NFO', tokens)) {
+    const value = Number(opnInterest);
+    if (opnInterest !== null && opnInterest !== '' && Number.isFinite(value) && value >= 0) oi.set(String(symbolToken), value);
+  }
+  return oi;
+}
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 /**

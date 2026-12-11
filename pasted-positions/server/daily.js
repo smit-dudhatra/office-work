@@ -90,12 +90,15 @@ export function analyseDaily(candles, now) {
   // Before the open, Angel can report zeros for the day's open / high / low
   const candle = now.open > 0 && now.high > 0 && now.low > 0 ? { open: now.open, high: now.high, low: now.low } : null;
   const newHigh = candle && (!athBefore || candle.high > athBefore.high);
-  // After the same date a year back; as on NSE, today's low counts towards the 52-week low
+  // After the same date a year back; as on NSE, today's high and low count towards the 52-week high and low
   const yearAgo = `${Number(now.date.slice(0, 4)) - 1}${now.date.slice(4)}`;
-  const yearLow = past
-    .filter((c) => c.date > yearAgo)
-    .reduce((bottom, c) => (!bottom || c.low < bottom.low ? c : bottom), null);
+  const year = past.filter((c) => c.date > yearAgo);
+  const yearHigh = year.reduce((top, c) => (!top || c.high > top.high ? c : top), null);
+  const yearLow = year.reduce((bottom, c) => (!bottom || c.low < bottom.low ? c : bottom), null);
+  const newYearHigh = candle && (!yearHigh || candle.high > yearHigh.high);
   const newLow = candle && (!yearLow || candle.low < yearLow.low);
+  // This calendar week so far: its past days and today
+  const weekSoFar = [...past.filter((c) => weekStart(c.date) === thisWeek), ...(candle ? [{ date: now.date, ...candle }] : [])];
   const closes = past.map((c) => c.close);
 
   return {
@@ -112,6 +115,13 @@ export function analyseDaily(candles, now) {
           close: week.at(-1).close,
         }
       : null,
+    currentWeek: weekSoFar.length
+      ? {
+          from: weekSoFar[0].date,
+          high: Math.max(...weekSoFar.map((c) => c.high)),
+          low: Math.min(...weekSoFar.map((c) => c.low)),
+        }
+      : null,
     prevGreen: green ? { date: green.date, low: green.low } : null,
     prevRed: red ? { date: red.date, high: red.high } : null,
     allTimeHigh: athBefore || candle
@@ -121,6 +131,9 @@ export function analyseDaily(candles, now) {
           before: athBefore?.high ?? null, // the highest high before today
           since: past[0]?.date ?? null, // first candle Angel returned
         }
+      : null,
+    high52Week: yearHigh || candle
+      ? { value: newYearHigh ? candle.high : yearHigh.high, date: newYearHigh ? now.date : yearHigh.date }
       : null,
     low52Week: yearLow || candle
       ? { value: newLow ? candle.low : yearLow.low, date: newLow ? now.date : yearLow.date }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatCell, roundTo, signClass } from '../lib/columns.js';
-import { BIAS_TONE, biasTally, dailyRows, dayLabel } from '../lib/daily.js';
+import { BIAS_TONE, biasTally, dailyRows, dailyStatusText } from '../lib/daily.js';
 
 const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const OPEN_KEY = 'daily-analysis-open';
@@ -14,27 +14,8 @@ function readOpen() {
   }
 }
 
-function timeLabel(iso) {
-  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
-function statusText({ status, message, source, daily }) {
-  switch (status) {
-    case 'live':
-      return `Live from ${source === 'angel' ? 'Angel One (fallback)' : 'Upstox'}${daily ? ` · ${timeLabel(daily.updatedAt)}` : ''}`;
-    case 'closed':
-      return `Market closed${daily ? ` · session of ${dayLabel(daily.date)}` : ''}`;
-    case 'connecting':
-      return `Connecting to ${source === 'angel' ? 'Angel One' : 'Upstox'}…`;
-    case 'needs-login':
-      return 'Waiting for Angel One login';
-    default:
-      return message;
-  }
-}
-
 /** NIFTY 50 on the daily timeframe: where the LTP stands against the previous day, week, EMAs and all-time high. */
-export default function DailyAnalysis({ live }) {
+export default function DailyAnalysis({ live, nearPct }) {
   const { daily } = live;
   const [open, setOpen] = useState(readOpen);
   useLoginReport('daily', live);
@@ -52,7 +33,7 @@ export default function DailyAnalysis({ live }) {
 
   const change = daily?.prevDay ? daily.ltp - daily.prevDay.close : null;
   const changeSign = change === null ? '' : signClass(roundTo(change, 2));
-  const rows = daily ? dailyRows(daily) : [];
+  const rows = daily ? dailyRows(daily, nearPct) : [];
   const { counts, verdict } = biasTally(rows);
 
   return (
@@ -86,7 +67,7 @@ export default function DailyAnalysis({ live }) {
         )}
         <div className="delta-status" role="status">
           <span className={`status-dot is-${live.status}`} aria-hidden="true" />
-          <span>{statusText(live)}</span>
+          <span>{dailyStatusText(live)}</span>
         </div>
         <button
           type="button"

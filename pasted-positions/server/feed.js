@@ -4,6 +4,7 @@ import {
   NSE_CM,
   NSE_FO,
   QUOTE_MODE,
+  SNAP_QUOTE_MODE,
   feedStatus as angelFeedStatus,
   onFeedStatus as onAngelFeedStatus,
   reconnect as reconnectAngel,
@@ -17,13 +18,14 @@ import { NIFTY_INDEX_KEY, onUpstoxFeedStatus, upstoxConfigured, upstoxFeedStatus
 // so the feed goes back to it as soon as it is up again.
 //
 // Ticks: { kind: 'index', time, ltp, open, high, low } for NIFTY 50, and { kind: 'option', token, time, ltp }
-// for an option (its NSE token), plus delta / iv from Upstox.
+// for an option (its NSE token), plus delta / iv from Upstox, and oi (open interest) when the feed has it: always
+// on Upstox, on Angel One only for a watcher that asks for it (its options are then in SnapQuote mode).
 
 const ANGEL_NIFTY_TOKEN = '99926000';
 const MAX_UPSTOX_FAILURES = 3;
 const ANGEL_LOGIN_MESSAGE = 'Log in to Angel One with your TOTP to get live data.';
 
-const watchers = new Map(); // name → { index: boolean, options: string[], onTick }
+const watchers = new Map(); // name → { index: boolean, options: string[], oi?: boolean, onTick }
 const listeners = new Set();
 let active = 'upstox'; // upstox | angel (the fallback)
 let upstoxFailures = 0;
@@ -83,8 +85,8 @@ function syncWatcher(name) {
       keys: options.map((token) => `NSE_FO|${token}`),
       onTick: (t) => {
         if (active !== 'upstox') return;
-        const { key, time, ltp, delta, iv } = t;
-        deliver(name, { kind: 'option', token: key.slice(key.indexOf('|') + 1), time, ltp, delta, iv });
+        const { key, time, ltp, delta, iv, oi } = t;
+        deliver(name, { kind: 'option', token: key.slice(key.indexOf('|') + 1), time, ltp, delta, iv, oi });
       },
     } : null,
   );
@@ -104,11 +106,11 @@ function syncWatcher(name) {
   angelWatch(
     `${name}:options`,
     fromAngel && options.length ? {
-      mode: LTP_MODE,
+      mode: spec.oi ? SNAP_QUOTE_MODE : LTP_MODE,
       exchangeType: NSE_FO,
       tokens: options,
       onTick: (t) => {
-        if (active === 'angel') deliver(name, { kind: 'option', token: t.token, time: t.time, ltp: t.ltp });
+        if (active === 'angel') deliver(name, { kind: 'option', token: t.token, time: t.time, ltp: t.ltp, oi: t.oi });
       },
     } : null,
   );
@@ -143,7 +145,8 @@ onAngelFeedStatus(notify);
 
 /**
  * Starts, changes or (with `spec` null) stops the ticks for `name`.
- * spec: { index: boolean (NIFTY 50), options: string[] (NSE tokens), onTick(tick) }
+ * spec: { index: boolean (NIFTY 50), options: string[] (NSE tokens), oi?: boolean (open interest on Angel One too),
+ * onTick(tick) }
  */
 export function watch(name, spec) {
   if (spec) watchers.set(name, spec);

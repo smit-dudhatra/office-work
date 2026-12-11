@@ -88,9 +88,14 @@ function addGreeks(tick, greeks, iv) {
   if (iv > 0) tick.iv = iv < 5 ? iv * 100 : iv;
 }
 
+/** Open interest, when the frame has it. Proto3 leaves out a zero, so a missing OI stays unknown rather than 0. */
+function addOi(tick, oi) {
+  if (oi !== undefined) tick.oi = oi;
+}
+
 /**
  * The ticks in one feed frame: [{ key, ltp, time, close }] plus open / high / low (the "1d" candle of a full
- * feed) and delta / iv (option_greeks mode, or full mode for an option).
+ * feed) and delta / iv / oi (option_greeks mode, or full mode for an option).
  */
 export function decodeFeed(buffer) {
   const ticks = [];
@@ -102,19 +107,25 @@ export function decodeFeed(buffer) {
     if (!feed) continue;
     let tick = null;
     const full = nested(feed, 2); // FullFeed: marketFF = 1, indexFF = 2
-    const withGreeks = nested(feed, 3); // FirstLevelWithGreeks: ltpc = 1, optionGreeks = 3, iv = 6
+    const withGreeks = nested(feed, 3); // FirstLevelWithGreeks: ltpc = 1, optionGreeks = 3, oi = 5, iv = 6
     if (full) {
       const index = nested(full, 2); // IndexFullFeed: ltpc = 1, marketOHLC = 2
-      const market = nested(full, 1); // MarketFullFeed: ltpc = 1, optionGreeks = 3, marketOHLC = 4, iv = 8
+      const market = nested(full, 1); // MarketFullFeed: ltpc = 1, optionGreeks = 3, marketOHLC = 4, oi = 7, iv = 8
       const body = index ?? market;
       tick = readLtpc(nested(body, 1));
       // MarketOHLC: ohlc = 1; OHLC: interval = 1, open = 2, high = 3, low = 4
       const day = (nested(body, index ? 2 : 4)?.get(1) ?? []).map(readMessage).find((ohlc) => text(first(ohlc, 1)) === '1d');
       if (tick && day) Object.assign(tick, { open: first(day, 2) ?? 0, high: first(day, 3) ?? 0, low: first(day, 4) ?? 0 });
-      if (tick && market) addGreeks(tick, nested(market, 3), first(market, 8));
+      if (tick && market) {
+        addGreeks(tick, nested(market, 3), first(market, 8));
+        addOi(tick, first(market, 7));
+      }
     } else if (withGreeks) {
       tick = readLtpc(nested(withGreeks, 1));
-      if (tick) addGreeks(tick, nested(withGreeks, 3), first(withGreeks, 6));
+      if (tick) {
+        addGreeks(tick, nested(withGreeks, 3), first(withGreeks, 6));
+        addOi(tick, first(withGreeks, 5));
+      }
     } else {
       tick = readLtpc(nested(feed, 1));
     }

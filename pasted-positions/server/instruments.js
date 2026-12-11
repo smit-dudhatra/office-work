@@ -16,6 +16,7 @@ export const EXPIRY_RE = /^\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|D
 
 let tokens = null; // Map<'27OCT2026|22050PE', token>
 let lotSizes = null; // Map<'27OCT2026', lot size>
+let chains = null; // Map<'27OCT2026', Map<strike, { CE?: token, PE?: token }>>
 let loadedOn = ''; // IST date the maps were built for
 let loading = null;
 
@@ -35,10 +36,14 @@ async function download() {
   fs.renameSync(partial, MASTER_FILE);
 }
 
-/** NIFTY option tokens by expiry and strike, and the lot size of each expiry (every strike of one has the same). */
+/**
+ * NIFTY option tokens by expiry and strike, the lot size of each expiry (every strike of one has the same), and the
+ * strikes of each expiry with their CE / PE tokens.
+ */
 function indexNiftyOptions(rows) {
   const index = new Map();
   const lots = new Map();
+  const byExpiry = new Map();
   for (const row of rows) {
     if (row.exch_seg !== 'NFO' || row.name !== 'NIFTY' || row.instrumenttype !== 'OPTIDX' || !row.token) continue;
     const type = String(row.symbol).slice(-2);
@@ -47,8 +52,21 @@ function indexNiftyOptions(rows) {
     index.set(`${row.expiry}|${strike}${type}`, String(row.token));
     const lotSize = Number(row.lotsize);
     if (lotSize > 0 && !lots.has(row.expiry)) lots.set(row.expiry, lotSize);
+    if (!EXPIRY_RE.test(row.expiry)) continue;
+    if (!byExpiry.has(row.expiry)) byExpiry.set(row.expiry, new Map());
+    const strikes = byExpiry.get(row.expiry);
+    if (!strikes.has(strike)) strikes.set(strike, {});
+    strikes.get(strike)[type] = String(row.token);
   }
-  return { index, lots };
+  return { index, lots, chains: byExpiry };
+}
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** When an expiry ("27OCT2026") stops trading: 3:40 PM IST that day, in ms. */
+function expiryEnd(expiry) {
+  // 3:40 PM IST is 10:10 AM UTC
+  return Date.UTC(Number(expiry.slice(5)), MONTHS.indexOf(expiry.slice(2, 5)), Number(expiry.slice(0, 2)), 10, 10);
 }
 
 async function load() {
@@ -62,7 +80,7 @@ async function load() {
       }
     }
   }
-  ({ index: tokens, lots: lotSizes } = indexNiftyOptions(JSON.parse(fs.readFileSync(MASTER_FILE, 'utf8'))));
+  ({ index: tokens, lots: lotSizes, chains } = indexNiftyOptions(JSON.parse(fs.readFileSync(MASTER_FILE, 'utf8'))));
   loadedOn = istDate();
 }
 
@@ -84,4 +102,22 @@ export async function niftyOptionTokens() {
 export async function niftyLotSizes() {
   await ensureLoaded();
   return (expiry) => lotSizes.get(expiry);
+}
+
+/**
+ * The nearest NIFTY expiry still trading at `now` (an expiry day counts until 3:40 PM IST, as in angel_nifty_oi.py)
+ * and its strikes that have both a CE and a PE listed, lowest first:
+ * { expiry: '08DEC2026', strikes: [{ strike, CE: token, PE: token }] }, or null when Angel lists none.
+ */
+export async function niftyNearestChain(now = Date.now()) {
+  await ensureLoaded();
+  const expiry = [...chains.keys()]
+    .filter((code) => expiryEnd(code) > now)
+    .sort((a, b) => expiryEnd(a) - expiryEnd(b))[0];
+  if (!expiry) return null;
+  const strikes = [...chains.get(expiry)]
+    .filter(([, pair]) => pair.CE && pair.PE)
+    .map(([strike, pair]) => ({ strike, CE: pair.CE, PE: pair.PE }))
+    .sort((a, b) => a.strike - b.strike);
+  return strikes.length ? { expiry, strikes } : null;
 }

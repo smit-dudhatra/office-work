@@ -8,6 +8,7 @@ import { refreshDaily, streamDaily } from './daily.js';
 import { refreshGreeks, streamGreeks } from './greeks.js';
 import { EXPIRY_RE, niftyLotSizes } from './instruments.js';
 import { MarginError, marginHandler } from './margin.js';
+import { refreshOi, streamOi } from './oi.js';
 import { ParseError, parseFile, parseText } from './parse.js';
 import { reconnect } from './feed.js';
 import { ExcelBusyError } from './excel.js';
@@ -54,6 +55,7 @@ app.post('/api/parse/file', upload.single('file'), (req, res) => {
 
 app.get('/api/greeks/stream', streamGreeks);
 app.get('/api/daily/stream', streamDaily);
+app.get('/api/oi/stream', streamOi);
 app.post('/api/margin', express.json({ limit: '1mb' }), marginHandler);
 
 // An Excel file on this computer by its path: its sheets, then one of them (from Excel while it's open there)
@@ -81,6 +83,7 @@ app.post('/api/angel/login', loginHere, express.json(), async (req, res) => {
   reconnect();
   refreshGreeks();
   refreshDaily();
+  refreshOi();
   res.json({ ok: true });
 });
 

@@ -9,6 +9,7 @@ export const NSE_CM = 1;
 export const NSE_FO = 2;
 export const LTP_MODE = 1; // LTP only
 export const QUOTE_MODE = 2; // LTP plus the day's open, high, low and the previous close
+export const SNAP_QUOTE_MODE = 3; // Quote plus open interest (and more not read here)
 const PING_MS = 10_000; // SmartStream expects a text "ping" and answers "pong"
 const SILENCE_MS = 35_000; // nothing received for this long: the connection is dead
 const FIRST_BACKOFF_MS = 2_000;
@@ -25,7 +26,10 @@ let pingTimer = null;
 let backoff = 0;
 let lastMessage = 0;
 
-/** One tick from a binary frame: { mode, exchangeType, token, time, ltp } plus open / high / low / close in Quote mode. */
+/**
+ * One tick from a binary frame: { mode, exchangeType, token, time, ltp } plus open / high / low / close in Quote
+ * mode and oi (open interest, unscaled) in SnapQuote mode.
+ */
 export function parseTick(buffer) {
   const view = new DataView(buffer);
   if (view.byteLength < 51) return null;
@@ -42,6 +46,7 @@ export function parseTick(buffer) {
   if (tick.mode >= QUOTE_MODE && view.byteLength >= 123) {
     Object.assign(tick, { open: int64(91) / 100, high: int64(99) / 100, low: int64(107) / 100, close: int64(115) / 100 });
   }
+  if (tick.mode >= SNAP_QUOTE_MODE && view.byteLength >= 139) tick.oi = int64(131);
   return tick;
 }
 
@@ -61,15 +66,25 @@ export function onFeedStatus(listener) {
   return () => statusListeners.delete(listener);
 }
 
-/** "mode|exchangeType" → every token some watcher wants. */
+/**
+ * "mode|exchangeType" → every token some watcher wants. A token is subscribed once, in the highest mode any watcher
+ * wants it in: a higher mode's ticks carry the lower modes' fields, and watchers take ticks of their mode or higher.
+ */
 function wanted() {
-  const groups = new Map();
+  const modes = new Map(); // "exchangeType|token" → mode
   for (const { mode, exchangeType, tokens } of watchers.values()) {
-    const key = `${mode}|${exchangeType}`;
-    if (!groups.has(key)) groups.set(key, new Set());
-    for (const token of tokens) groups.get(key).add(token);
+    for (const token of tokens) {
+      const key = `${exchangeType}|${token}`;
+      modes.set(key, Math.max(mode, modes.get(key) ?? 0));
+    }
   }
-  for (const [key, tokens] of groups) if (!tokens.size) groups.delete(key);
+  const groups = new Map();
+  for (const [key, mode] of modes) {
+    const [exchangeType, token] = key.split('|');
+    const group = `${mode}|${exchangeType}`;
+    if (!groups.has(group)) groups.set(group, new Set());
+    groups.get(group).add(token);
+  }
   return groups;
 }
 
@@ -97,14 +112,15 @@ function sync() {
     return;
   }
   if (socket.readyState !== WebSocket.OPEN) return; // onopen syncs
+  // Unsubscribe first: a token moving to another mode is unsubscribed from the old one before the new one
+  for (const [key, have] of subscribed) {
+    const removed = [...have].filter((token) => !groups.get(key)?.has(token));
+    if (removed.length) request(0, key, removed);
+  }
   for (const [key, tokens] of groups) {
     const have = subscribed.get(key) ?? new Set();
     const added = [...tokens].filter((token) => !have.has(token));
     if (added.length) request(1, key, added);
-  }
-  for (const [key, have] of subscribed) {
-    const removed = [...have].filter((token) => !groups.get(key)?.has(token));
-    if (removed.length) request(0, key, removed);
   }
   subscribed = groups;
 }

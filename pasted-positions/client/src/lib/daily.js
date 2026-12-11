@@ -1,7 +1,12 @@
 // Rows of the NIFTY 50 daily analysis table: each one compares the LTP with a level from the daily candles.
 // `tone` colours the status: up (green), down (red), warn (amber) or muted; it also gives the row's `bias`.
 
-export const NEAR_PCT = 0.25; // today's high and low
+// Today's high and low count as near within this % of the LTP: NEAR_PCT until the viewer moves the slider
+// (NearThreshold), from NEAR_MIN to NEAR_MAX in steps of NEAR_STEP
+export const NEAR_PCT = 0.25;
+export const NEAR_MIN = 0.01;
+export const NEAR_MAX = 1;
+export const NEAR_STEP = 0.01;
 export const NEAR_EXTREME_PCT = 2; // the all-time high and the 52-week low
 const NONE = { status: '—', tone: 'muted', bias: null }; // no data: no bias either
 // Green rows are bullish, red bearish, amber (an inside candle) sideways, the rest neutral
@@ -12,6 +17,27 @@ export const BIAS_TONE = { Bullish: 'up', Bearish: 'down', Sideways: 'warn', Neu
 export function dayLabel(date) {
   const [year, month, day] = date.split('-');
   return `${day}-${month}-${year}`;
+}
+
+/** An ISO time or ms → "10:32:05 am" (IST as the browser shows it). */
+export function timeLabel(time) {
+  return new Date(time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+/** The status line of the cards fed by useLiveDaily. */
+export function dailyStatusText({ status, message, source, daily }) {
+  switch (status) {
+    case 'live':
+      return `Live from ${source === 'angel' ? 'Angel One (fallback)' : 'Upstox'}${daily ? ` · ${timeLabel(daily.updatedAt)}` : ''}`;
+    case 'closed':
+      return `Market closed${daily ? ` · session of ${dayLabel(daily.date)}` : ''}`;
+    case 'connecting':
+      return `Connecting to ${source === 'angel' ? 'Angel One' : 'Upstox'}…`;
+    case 'needs-login':
+      return 'Waiting for Angel One login';
+    default:
+      return message;
+  }
 }
 
 function versus(ltp, level) {
@@ -29,12 +55,18 @@ function near(distance, tone, limit = NEAR_PCT) {
   return { status: `${distance.toFixed(2)}%`, tone: distance < limit ? tone : 'muted' };
 }
 
+/** Whether a level `pct` % from the LTP (either way) is near, for a threshold of `nearPct` %. */
+export function isNear(pct, nearPct = NEAR_PCT) {
+  return Math.abs(pct) < nearPct;
+}
+
 /**
  * Table rows for a `daily` update from the server, in the order of the reference table, with the new rows next
  * to their kin: [{ key, label, status, tone, bias, value, title? }]. `value` is the level compared with (null
- * when there is none); `bias` is Bullish, Bearish, Sideways or Neutral, null without data.
+ * when there is none); `bias` is Bullish, Bearish, Sideways or Neutral, null without data. `nearPct` is the
+ * threshold of the Near To High / Low rows.
  */
-export function dailyRows(daily) {
+export function dailyRows(daily, nearPct = NEAR_PCT) {
   const { ltp, today, prevDay, prevWeek, prevGreen, prevRed, allTimeHigh, low52Week, ema } = daily;
   const day = prevDay ? ` (${dayLabel(prevDay.date)})` : '';
   const week = prevWeek ? ` (${dayLabel(prevWeek.from)} to ${dayLabel(prevWeek.to)})` : '';
@@ -79,15 +111,15 @@ export function dailyRows(daily) {
     },
     {
       key: 'nearHigh',
-      label: `Near To High (Bullish) (<${NEAR_PCT}%)`,
-      ...near(highGap, 'up'),
+      label: `Near To High (Bullish) (<${nearPct.toFixed(2)}%)`,
+      ...near(highGap, 'up', nearPct),
       value: today?.high ?? null,
       title: "How far the LTP is below today's high (the value)",
     },
     {
       key: 'nearLow',
-      label: `Near To Low (Bearish) (<${NEAR_PCT}%)`,
-      ...near(lowGap, 'down'),
+      label: `Near To Low (Bearish) (<${nearPct.toFixed(2)}%)`,
+      ...near(lowGap, 'down', nearPct),
       value: today?.low ?? null,
       title: "How far the LTP is above today's low (the value)",
     },

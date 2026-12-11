@@ -26,6 +26,12 @@
   --tag-down: #c22a2a;
   --tag-warn: #f2c14e;
   --tag-warn-text: #3d2c00;
+  --tag-flat: #6b7280; /* neither up nor down (open = close), white text on it */
+  /* Level lines of the daily candle chart: current period, previous period, 52-week (validated as a set) */
+  --level-current: #257de0;
+  --level-prev: #f47230;
+  --level-year: #00b894;
+  --level-ema: #7b8391; /* neutral, apart from the three hues */
   color-scheme: light;
 }
 
@@ -50,6 +56,10 @@
     --danger-border: #5c2a2d;
     --danger-text: #ffa3a3;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+    --level-current: #338ced;
+    --level-prev: #e76624;
+    --level-year: #00a888;
+    --level-ema: #8a919e;
     color-scheme: dark;
   }
 }
@@ -1364,6 +1374,338 @@ thead th.col-live {
 .daily-tag.is-muted {
   background: var(--surface-2);
   color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------ daily candle */
+
+.candle-card {
+  justify-self: start;
+  width: 100%;
+  max-width: 780px;
+}
+
+.candle-ohlc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.candle-ohlc b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.candle-ohlc b.pos {
+  color: var(--pos);
+}
+
+.candle-ohlc b.neg {
+  color: var(--neg);
+}
+
+.candle-body {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.candle-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+.candle-ema-toggle {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.candle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.candle-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.candle-key line {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.candle-chart {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.candle-chart svg {
+  display: block;
+  font-size: 12px;
+}
+
+.tone-current {
+  --level: var(--level-current);
+}
+
+.tone-prev {
+  --level: var(--level-prev);
+}
+
+.tone-year {
+  --level: var(--level-year);
+}
+
+.tone-ema {
+  --level: var(--level-ema);
+}
+
+/* OI strikes: resistance red, support green, as the theme's text-safe up / down colours */
+.tone-res {
+  --level: var(--neg);
+}
+
+.tone-sup {
+  --level: var(--pos);
+}
+
+.candle-band {
+  stroke: var(--level);
+  stroke-opacity: 0.28;
+  fill: none;
+}
+
+.candle-key line,
+.candle-level-line,
+.candle-leader {
+  stroke: var(--level);
+  fill: none;
+}
+
+.candle-level-line {
+  stroke-width: 1.5;
+}
+
+.candle-leader {
+  stroke-width: 1;
+}
+
+.candle-level {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 120ms;
+}
+
+.has-active .candle-level:not(.is-active) {
+  opacity: 0.35;
+}
+
+.candle-level.is-active .candle-level-line {
+  stroke-width: 2.5;
+}
+
+.candle-level-name {
+  fill: var(--text-muted);
+}
+
+.candle-level-value {
+  fill: var(--text);
+  font-weight: 650;
+}
+
+.candle-level-pct text {
+  fill: var(--text-muted);
+}
+
+/* Today's high / low within the near threshold: the % as a badge, like the table's tags */
+.candle-level-pct.is-badge text {
+  fill: #ffffff;
+  font-weight: 650;
+}
+
+.candle-level-pct.is-up rect {
+  fill: var(--tag-up);
+}
+
+.candle-level-pct.is-down rect {
+  fill: var(--tag-down);
+}
+
+/* ------------------------------------------------------ near-threshold bar */
+
+.near-bar {
+  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  max-width: 100%;
+  padding: 8px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+
+.near-bar .decay-slider input[type='range'] {
+  width: 200px;
+}
+
+.near-bar-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.near-bar-note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.candle-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+
+.candle-hit-box {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.candle-ltp-line {
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+.candle-ltp-line.is-up,
+.candle-ltp.is-up rect,
+.candle-ltp.is-up polyline {
+  stroke: var(--tag-up);
+}
+
+.candle-ltp-line.is-down,
+.candle-ltp.is-down rect,
+.candle-ltp.is-down polyline {
+  stroke: var(--tag-down);
+}
+
+.candle-ltp-line.is-flat,
+.candle-ltp.is-flat rect,
+.candle-ltp.is-flat polyline {
+  stroke: var(--tag-flat);
+}
+
+.candle-ltp polyline {
+  fill: none;
+  stroke-width: 1;
+}
+
+.candle-ltp.is-up rect {
+  fill: var(--tag-up);
+}
+
+.candle-ltp.is-down rect {
+  fill: var(--tag-down);
+}
+
+.candle-ltp.is-flat rect {
+  fill: var(--tag-flat);
+}
+
+.candle-ltp text {
+  fill: #ffffff;
+  font-weight: 650;
+}
+
+.candle-ring {
+  stroke: var(--surface);
+  fill: var(--surface);
+}
+
+/* Outline and wicks in the text colour (white on dark, near-black on light), the body filled by direction */
+.candle-wick {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.candle-fill {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.candle-shape.is-up .candle-fill {
+  fill: var(--tag-up);
+}
+
+.candle-shape.is-down .candle-fill {
+  fill: var(--tag-down);
+}
+
+.candle-shape.is-flat .candle-fill {
+  fill: var(--tag-flat);
+}
+
+.candle-readout {
+  min-height: 1.5em;
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.candle-readout-gap {
+  margin-left: 10px;
+  color: var(--text-muted);
+}
+
+.candle-muted {
+  color: var(--text-muted);
+}
+
+.candle-notes {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* ------------------------------------------------------- top open interest */
+
+.oi-body {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 14px;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.daily-head .unit-toggle.oi-order {
+  margin-left: 0;
+}
+
+.lots-table.oi-table tbody th {
+  text-align: center;
+}
+
+.lots-table.oi-table .oi-split {
+  border-left: 1px solid var(--border);
 }
 
 /* -------------------------------------------------------------------- table */

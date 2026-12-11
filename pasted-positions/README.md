@@ -316,6 +316,16 @@ points and as a % of the LTP, whether it's out of or in the money, then the opti
 - They show when at least one row is a SELL. With no SELL CE (or PE) the figure is *—*, *no SELL CE*. With more than
   one expiry in the sheet, the label names the expiry, e.g. *First CE (25 Nov)*.
 
+### Max CE / PE OI
+
+**Max CE OI** and **Max PE OI** in the header, after First CE / PE, are rank 1 of the [Top 3 OI](#top-3-oi) card: the
+CE (and PE) strike with the most open interest, with its OI in lakhs, e.g. `26,000 · 225.96 L`. They move with
+the card, and show *…* until it has OI.
+
+- They're the card's strikes, ATM ± 10 of the nearest NIFTY expiry, whatever the sheet holds. When that isn't the
+  positions' nearest expiry, the label names it, e.g. *Max CE OI (08 Dec)*.
+- Hovering one gives the strikes it's ranked across and the exact OI.
+
 ### Margin
 
 The header shows the **Margin (NRML)** the positions need. The broker works it out for all of them together, so hedges
@@ -449,8 +459,8 @@ tick (see [Data sources](#data-sources)) and can be hidden (the choice is rememb
 | Prev Week Low / Close / High | Above or Below | Above Bullish, Below Bearish | the previous calendar week's low, last close and high |
 | Current Candle (today up or down) | Green when LTP ≥ today's open, else Red | Green Bullish, Red Bearish | — |
 | Previous Candle | Green or Red | Green Bullish, Red Bearish | — |
-| Near To High (Bullish) | (today's high − LTP) ÷ LTP | Bullish under 0.25%, else Neutral | today's high |
-| Near To Low (Bearish) | (LTP − today's low) ÷ LTP | Bearish under 0.25%, else Neutral | today's low |
+| Near To High (Bullish) | (today's high − LTP) ÷ LTP | Bullish under the near threshold (0.25% unless changed), else Neutral | today's high |
+| Near To Low (Bearish) | (LTP − today's low) ÷ LTP | Bearish under the near threshold, else Neutral | today's low |
 | Is Inside Candle? (Sideways) | Yes when today's high and low are within the previous day's | Yes Sideways, No Neutral | — |
 | At All-Time High? | Yes when LTP ≥ the highest high before today | Yes Bullish, No Neutral | the highest high, today's included |
 | Distance From All-Time High | (all-time high − LTP) ÷ LTP | Bullish under 2%, else Neutral | the all-time high |
@@ -465,6 +475,14 @@ Neutral when they're even (sideways and neutral rows don't count towards either 
   far as the source has them (the all-time high's tooltip says from when; Upstox goes back to 1990). A candle for
   today in that data is ignored; today's candle is the live one.
 - When the market is closed, the last session is shown, and the card says so.
+
+### Near threshold
+
+A slider of its own, above the daily analysis, sets how close the LTP must be to today's high or low to count as
+near: **0.01% to 1%, in steps of 0.01%**, 0.25% until changed (remembered in this browser). It applies to both
+cards: the table's Near To High / Near To Low rows (their labels show it, e.g. *(<0.25%)*, and their bias counts
+towards the verdict) and the daily candle chart's Today High / Today Low badges. A level counts as near when it is
+less than the threshold from the LTP.
 
 ### Today's high and low
 
@@ -482,11 +500,73 @@ don't count. The feed's own day high and low can include the pre-open, so they a
 - Before 9:15 AM there is no high or low yet, so the rows that need them show *—*. Until the candles first load (a
   moment at start), the feed's high and low stand in, without a time.
 
+## NIFTY 50 daily candle
+
+A card under the daily analysis draws today's NIFTY 50 candle (open, high, low and the LTP as the close, live on
+every tick) with the levels across it as horizontal lines, each labelled with its name, value and distance from the
+LTP. It can be hidden (the choice is remembered in this browser).
+
+| Line | Style |
+| --- | --- |
+| Today Open / High / Low | blue, solid |
+| Week High / Low: this calendar week so far, today included | blue, dashed |
+| Prev Day Close | orange, solid |
+| Prev Week High / Low / Close | orange, dashed |
+| 5 / 21 / 252 EMA: of the daily closes, with the LTP as today's close (as in the table) | grey, dash-dot; each switched on or off with the card's EMA buttons |
+| 52W High / Low: since the same date a year back, today included | aqua, dotted; drawn only when the LTP is within 1% of it |
+| R1 / R2 / R3 (resistance): the 3 CE strikes with the most OI, R1 the most | red band; switched on or off with the card's OI button |
+| S1 / S2 / S3 (support): the 3 PE strikes with the most OI, S1 the most | green band; switched on or off with the card's OI button |
+
+- The price scale fits every line drawn, today's candle and the LTP. The 252 EMA can be several % away and shrink
+  everything else, so it (or any EMA) can be switched off: all three are on until changed, and the choice is
+  remembered in this browser. Levels at the same price share one line and one
+  label (*Today High · Week High*). Labels too close together are spread apart, each joined to its line by a leader.
+- The OI strikes are the Top 3 OI card's, live (see [Top 3 OI](#top-3-oi)): the nearest expiry, ranked across the
+  ATM strike ± 10. Each label carries the strike's OI in lakhs (*R1 (225.96 L)*); the pointer readout adds the rank
+  and expiry. The OI button is on until switched off, remembered in this browser; while the OI hasn't come yet, a
+  note under the chart says so.
+- The candle has its outline and wicks in the text colour (white in dark mode, near-black in light) and its body
+  filled by direction: green when the close (the LTP) is above the open, red below it, grey when they're equal.
+- The LTP is a tag in the label column, in the candle's colour; before 9:15 AM it goes by the previous day's close
+  instead. While the market is closed it reads *Close*.
+- Pointing at a line (or tabbing to it, or tapping it) shows its dates (e.g. the weeks' spans, when today's high and
+  low were made) and its distance from the LTP in points and %.
+- A 52-week level that isn't drawn is listed under the chart with its distance. Before 9:15 AM there is no candle
+  yet, only the levels and the LTP.
+- Today High's % turns into a green badge, and Today Low's into a red one, while it is within the
+  [near threshold](#near-threshold) of the LTP (as in the table's Near To High / Low rows).
+- On a narrow screen the labels drop the %, which is still in the pointer readout; a badged % stays.
+
+## Top 3 OI
+
+A card under the daily analysis lists the NIFTY strikes with the most open interest, CE and PE side by side:
+**Rank**, **CE Strike**, **CE OI**, **PE Strike**, **PE OI**. It doesn't need a pasted sheet, and can be hidden (the
+choice is remembered in this browser). The strikes are chosen and ranked as `angel_nifty_oi.py` does:
+
+- The nearest NIFTY expiry still trading (an expiry day counts until 3:40 PM IST, then the next one takes over), and
+  only strikes Angel's instrument list has both a CE and a PE for.
+- **ATM** is the strike nearest the NIFTY 50 LTP (halfway between two, the higher). The ATM and 10 listed strikes
+  either side of it are ranked: 21 strikes, 42 options. The card's header names them, e.g.
+  *NIFTY 08 Dec · ATM 25,750 ± 10 (25,250 – 26,250)*. The range moves once NIFTY is more than a strike from its
+  centre, so NIFTY hovering halfway between two strikes doesn't resubscribe on every tick.
+- Rank 1 is the most OI of that side. Ties go to the lower strike. Each side is ranked on its own, so a row's CE
+  and PE strikes are usually different.
+- **Desc | Asc** orders the 3 by OI: *Desc* puts rank 1 (the most) at the top, *Asc* at the bottom. The choice is
+  remembered in this browser.
+- The OI is shown in lakhs (1 L = 1,00,000), to 2 decimals: 2,25,95,625 shows as *225.96 L*. Hovering a figure
+  gives the OI as the feed sends it, unscaled (as `angel_nifty_oi.py` prints it).
+- The OI moves on every tick. On Upstox it comes
+  with each option's tick (`option_greeks` mode). On the Angel One fallback the options are in SnapQuote mode, and
+  one REST quote fills in the ones its ticks haven't sent yet. An option with no OI yet is left out of the ranking,
+  and a note says how many.
+- When the market is closed, the last OI is shown with its time.
+
 ## Data sources
 
 **Upstox** is the main source. The server holds one Upstox V3 market-data WebSocket with the NIFTY 50 index (full
 mode: LTP with the day's open, high and low) and the option strikes of the pasted table, plus the ATM strikes of its
-nearest expiry (`option_greeks` mode: LTP, delta and IV on every tick), and loads daily candles from its historical-candle API (ten years per request). The
+nearest expiry and the 21 strikes of the [Top 3 OI](#top-3-oi) card (`option_greeks` mode: LTP, delta, IV and OI on
+every tick), and loads daily candles from its historical-candle API (ten years per request). The
 WebSocket address is fetched from Upstox's authorize endpoint on each connect (the feed URL redirects there, which
 a WebSocket can't follow). It opens while a page needs it, reconnects with backoff (2s up to a minute) when it
 drops, and closes when no page is open. Pages get at most four updates a second. Upstox needs
@@ -529,7 +609,8 @@ included (this app only reads market data); delete the file to log out.
 | POST | `/api/workbook/browse` | JSON `{ start? }` (the path in the box) | `{ path }` once a file is chosen in the Windows *Open* dialog, or `{ cancelled: true }`; a 409 while the dialog is already showing |
 | POST | `/api/workbook/read` | JSON `{ path, sheet, since? }` | `{ source, token, sheets: [table] }`, or `{ source, token, unchanged: true }` when the sheet is as it was at `since` (an earlier `token`). `source` = `{ kind: 'path', path, name, sheet, via: 'excel' \| 'file', readAt, modifiedAt? }`. While Excel is busy, a read with `since` is a 409 `{ error, busy: true }` |
 | GET | `/api/greeks/stream?expiries=27OCT2026&quotes=27OCT2026:22050PE` | — | server-sent events: `status` `{ state, message, source, angelLogin }` (greeks), `feed` `{ state, message }` (WebSocket), `greeks` `{ expiry, fetchedAt, strikes: { '22050PE': { delta, iv } } }`, `ltps` `{ expiry, ltps: { '22050PE': price \| null } }` (changed strikes only) |
-| GET | `/api/daily/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `daily` `{ symbol, updatedAt, date, ltp, today: { open, high, low, highAt, lowAt }, prevDay, prevWeek, prevGreen, prevRed, allTimeHigh, low52Week, ema }` |
+| GET | `/api/daily/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `daily` `{ symbol, updatedAt, date, ltp, today: { open, high, low, highAt, lowAt }, prevDay, prevWeek, currentWeek: { from, high, low }, prevGreen, prevRed, allTimeHigh, high52Week, low52Week, ema }` |
+| GET | `/api/oi/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `oi` `{ expiry, atm, eachSide, from, to, strikes, updatedAt, known: { CE, PE }, CE: [{ strike, oi }], PE: [{ strike, oi }] }` (the top 3 of each side, most OI first; `known` counts the strikes with an OI) |
 | POST | `/api/margin` | JSON `{ positions: [{ expiry: '27OCT2026', strike, type: 'CE' \| 'PE', quantity, buy }] }` | `{ source: 'upstox' \| 'angel' \| null, final, required, benefit, span, exposure, premium, legs, missing, skipped: [{ source, reason }], at }` (`final` is after the margin benefit; `source` is null when every position is offset). More than 50 legs is a 400, Angel One not logged in for 21–50 legs a 503 |
 | GET | `/api/lot-sizes?expiries=27OCT2026,03NOV2026` | — | `{ '27OCT2026': 65 }`, null for an expiry Angel One doesn't list |
 | POST | `/api/angel/login` | JSON `{ totp }` | `{ ok: true }` |

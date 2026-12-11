@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import DailyAnalysis from './components/DailyAnalysis.jsx';
+import DailyCandle from './components/DailyCandle.jsx';
 import DataTable from './components/DataTable.jsx';
 import Dropzone from './components/Dropzone.jsx';
 import LoginBanner from './components/LoginBanner.jsx';
+import NearThreshold, { useNearPct } from './components/NearThreshold.jsx';
+import TopOi from './components/TopOi.jsx';
 import WorkbookPath from './components/WorkbookPath.jsx';
 import { parseFile, parseText, readWorkbookSheet } from './lib/api.js';
 import { useLiveDaily } from './lib/useLiveDaily.js';
+import { useLiveOi } from './lib/useLiveOi.js';
 import { useTotalSheet } from './lib/useTotalSheet.js';
 
 // A sheet opened by path is read again this long after the last read finished, or twice as long as that read took
@@ -84,6 +88,10 @@ export default function App() {
   const token = useRef(null);
   // NIFTY 50, tick by tick: the daily analysis card, and the expiry P&L of the positions
   const daily = useLiveDaily();
+  // How close to today's high / low counts as near: the table's Near To rows and the chart's badges
+  const [nearPct, setNearPct] = useNearPct();
+  // The NIFTY strikes with the most open interest: the Top 3 OI card, and Max CE / PE OI in the positions header
+  const topOi = useLiveOi();
   // The workbook's "Total" sheet of closed trades, for the booked P&L: a dropped workbook's, or read alongside the
   // sheet followed by path
   const totalSheet = useTotalSheet({
@@ -310,7 +318,13 @@ export default function App() {
         </div>
       )}
 
-      <DailyAnalysis live={daily} />
+      <NearThreshold value={nearPct} onChange={setNearPct} />
+
+      <DailyAnalysis live={daily} nearPct={nearPct} />
+
+      <DailyCandle live={daily} oi={topOi.oi} nearPct={nearPct} />
+
+      <TopOi live={topOi} />
 
       {result && sheet && (
         <section className="results" aria-label="Parsed data">
@@ -339,6 +353,7 @@ export default function App() {
             onClear={clear}
             nifty={daily.daily}
             totalSheet={totalSheet}
+            topOi={topOi.oi}
           />
         </section>
       )}
