@@ -3,7 +3,7 @@ import { bookedPnl, parseAmount } from '../lib/booked.js';
 import { downloadFile, formatCell, isSignColored, isSummable, roundTo, signClass, toCsv } from '../lib/columns.js';
 import { decayCells, DECAY_COLUMNS, decayedSells, decayTotalCells, optionText } from '../lib/decay.js';
 import { fillStyle } from '../lib/fills.js';
-import { expiryOrder, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
+import { liveRequest, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
 import { emptyMoneyness, formatMoneyness, intrinsicValue, MONEYNESS_UNITS, moneynessRows } from '../lib/moneyness.js';
@@ -12,7 +12,6 @@ import { formatPoints, pointsRows } from '../lib/points.js';
 import { maxProfitAround, simulate, withBooked } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
 import { atmIv, probabilityTable, sdTable, standardDeviation } from '../lib/stdDev.js';
-import { useLiveGreeks } from '../lib/useLiveGreeks.js';
 import { useLotSizes } from '../lib/useLotSizes.js';
 import { useMargin } from '../lib/useMargin.js';
 import BookedPnl, { useAddBooked, useManualBooked } from './BookedPnl.jsx';
@@ -23,7 +22,7 @@ import MarginDetails from './MarginDetails.jsx';
 import MoneynessTable, { MoneynessNote, useMoneynessUnit } from './MoneynessTable.jsx';
 import PnlSimulator from './PnlSimulator.jsx';
 import PointsTable, { PointsNote } from './PointsTable.jsx';
-import StdDevTable, { useClock } from './StdDevTable.jsx';
+import StdDevTable from './StdDevTable.jsx';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -139,13 +138,16 @@ function SortIcon({ dir }) {
 /**
  * `nifty` is the latest NIFTY 50 daily update (null until there is one). `totalSheet` is the workbook's "Total" sheet
  * of closed trades, from useTotalSheet, for the booked P&L. `topOi` is the latest top open interest update (from
- * useLiveOi, null until there is one), for Max CE / PE OI in the header.
+ * useLiveOi, null until there is one), for Max CE / PE OI in the header. `live` is useLiveGreeks for what
+ * liveRequest() asks of the sheet's positions, `now` the time (ms) from useClock, for the time to expiry.
  */
 export default function DataTable({
   sheet,
   title,
   exportName,
   onClear,
+  live,
+  now,
   nifty = null,
   totalSheet = NO_TOTAL_SHEET,
   topOi = null,
@@ -162,25 +164,9 @@ export default function DataTable({
   const read = useMemo(() => readPositions(sheet), [sheet]);
   const positions = read?.positions ?? null;
   const prices = read?.prices ?? null; // column indexes of buy price, sell price and P&L; null without both prices
-  const expiries = useMemo(
-    () => [...new Set((positions ?? []).filter(Boolean).map((position) => position.expiry))].sort(),
-    [positions],
-  );
-  // Strikes to price: only when there are price columns to put the LTP in
-  const quotes = useMemo(
-    () =>
-      prices
-        ? [...new Set(positions.filter(Boolean).map((p) => `${p.expiry}:${p.strike}${p.type}`))].sort()
-        : [],
-    [positions, prices],
-  );
-  // The expiry that settles in the expiry P&L; later ones would still be trading
-  const nearestExpiry = useMemo(
-    () => [...expiries].sort((a, b) => expiryOrder(a) - expiryOrder(b))[0] ?? null,
-    [expiries],
-  );
-  // Its ATM strikes come too, for the ATM IV of the standard deviation
-  const live = useLiveGreeks(expiries, quotes, nearestExpiry);
+  // `nearestExpiry` settles in the expiry P&L; later ones would still be trading. The page streams the greeks and
+  // prices of these expiries (with the ATM strikes of the nearest, for the standard deviation) into `live`.
+  const { expiries, nearest: nearestExpiry } = useMemo(() => liveRequest(read), [read]);
   useLoginReport('positions', live);
   const lotSizes = useLotSizes(expiries);
   const liveColumns = useMemo(() => (prices ? [...DELTA_COLUMNS, PNL_COLUMN] : DELTA_COLUMNS), [prices]);
@@ -387,7 +373,6 @@ export default function DataTable({
 
   // 1 SD / 2 SD of NIFTY to the nearest expiry from its ATM IV, and the probabilities on that expiry: its first SELL
   // CE / PE ending in the money, and a profit (between the breakevens)
-  const now = useClock();
   const atm = useMemo(
     () => (nearestExpiry ? atmIv(live.greeks[nearestExpiry]?.strikes, niftyLtp) : null),
     [live.greeks, nearestExpiry, niftyLtp],

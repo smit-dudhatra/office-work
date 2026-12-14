@@ -417,6 +417,7 @@ the positions.
     for Profit). A sold strike 1 SD out has about a 16% probability of ending in the money.
 - It moves with every NIFTY tick and IV update, and the time left is counted down every 30 seconds. It shows *…*
   until NIFTY has its LTP and the ATM strike has an IV.
+- The [daily candle chart](#nifty-50-daily-candle) draws the same Lower / Upper as its ±1 SD and ±2 SD lines.
 - The ATM strikes are subscribed for it even when they aren't in the sheet: the strike nearest the LTP and the one
   either side, CE and PE, of the nearest expiry. They move with NIFTY once it is more than 50 points from the middle
   one, so NIFTY hovering between two strikes doesn't resubscribe on every tick. On the Angel One fallback the IVs come
@@ -515,15 +516,24 @@ LTP. It can be hidden (the choice is remembered in this browser).
 | Prev Day High / Low | orange, solid; switched on or off with the card's PD button |
 | Prev Week High / Low / Close | orange, dashed |
 | 5 / 21 / 252 EMA: of the daily closes, with the LTP as today's close (as in the table) | grey, dash-dot; each switched on or off with the card's EMA buttons |
+| +1 / −1 SD and +2 / −2 SD: the LTP ± 1 SD and ± 2 SD to the expiry, from its ATM IV (see [Standard deviation](#standard-deviation-expected-move)) | purple, long dashes; 1 SD and 2 SD each switched on or off with the card's SD buttons |
 | 52W High / Low: since the same date a year back, today included | aqua, dotted; drawn only when the LTP is within 1% of it |
 | R1 / R2 / R3 (resistance): the 3 CE strikes with the most OI, R1 the most | red band; switched on or off with the card's OI button |
 | S1 / S2 / S3 (support): the 3 PE strikes with the most OI, S1 the most | green band; switched on or off with the card's OI button |
 
 - The price scale fits every line drawn, today's candle and the LTP. The 252 EMA can be several % away and shrink
   everything else, so it (or any EMA) can be switched off: all three are on until changed, and the choice is
-  remembered in this browser. The PD button works the same way for the previous day's high and low (on until
+  remembered in this browser. The SD buttons work the same way, 1 SD and 2 SD each (2 SD is often 3–4% away). The PD
+  button works the same way for the previous day's high and low (on until
   switched off, remembered in this browser). Levels at the same price share one line and one
   label (*Today High · Week High*). Labels too close together are spread apart, each joined to its line by a leader.
+- The SD lines are the Std Deviation table's Lower and Upper (see
+  [Standard deviation](#standard-deviation-expected-move)): NIFTY LTP ∓ 1 SD / 2 SD, 1 SD = LTP × ATM IV ×
+  √(calendar days to expiry ÷ 365). They sit around the LTP, so they move with it and each line's % is the SD as a %
+  of the LTP. The expiry is the positions' nearest one while it trades (the table's), else the Top 3 OI card's, so
+  the lines show with no sheet open too. The pointer readout gives the points, ATM IV, time left and the probability
+  NIFTY closes the expiry within them. Until the ATM strike has an IV, or once that expiry has closed, a note under the
+  chart says so.
 - The OI strikes are the Top 3 OI card's, live (see [Top 3 OI](#top-3-oi)): the positions' expiry when every
   position has the same one, else the nearest expiry, ranked across the ATM strike ± 10. Each label carries the strike's OI in lakhs (*R1 (225.96 L)*); the pointer readout adds the rank
   and expiry. The OI button is on until switched off, remembered in this browser; while the OI hasn't come yet, a
@@ -574,7 +584,8 @@ choice is remembered in this browser). The strikes are chosen and ranked as `ang
 
 **Upstox** is the main source. The server holds one Upstox V3 market-data WebSocket with the NIFTY 50 index (full
 mode: LTP with the day's open, high and low) and the option strikes of the pasted table, plus the ATM strikes of its
-nearest expiry and the 21 strikes of the [Top 3 OI](#top-3-oi) card (`option_greeks` mode: LTP, delta, IV and OI on
+nearest expiry (with no sheet, of the Top 3 OI card's expiry, for the candle chart's SD lines) and the 21 strikes of
+the [Top 3 OI](#top-3-oi) card (`option_greeks` mode: LTP, delta, IV and OI on
 every tick), and loads daily candles from its historical-candle API (ten years per request). The
 WebSocket address is fetched from Upstox's authorize endpoint on each connect (the feed URL redirects there, which
 a WebSocket can't follow). It opens while a page needs it, reconnects with backoff (2s up to a minute) when it
@@ -617,7 +628,7 @@ included (this app only reads market data); delete the file to log out.
 | POST | `/api/workbook/sheets` | JSON `{ path }` | `{ path, name, via: 'excel' \| 'file', sheets: [{ name, hidden }], notes }` |
 | POST | `/api/workbook/browse` | JSON `{ start? }` (the path in the box) | `{ path }` once a file is chosen in the Windows *Open* dialog, or `{ cancelled: true }`; a 409 while the dialog is already showing |
 | POST | `/api/workbook/read` | JSON `{ path, sheet, since? }` | `{ source, token, sheets: [table] }`, or `{ source, token, unchanged: true }` when the sheet is as it was at `since` (an earlier `token`). `source` = `{ kind: 'path', path, name, sheet, via: 'excel' \| 'file', readAt, modifiedAt? }`. While Excel is busy, a read with `since` is a 409 `{ error, busy: true }` |
-| GET | `/api/greeks/stream?expiries=27OCT2026&quotes=27OCT2026:22050PE` | — | server-sent events: `status` `{ state, message, source, angelLogin }` (greeks), `feed` `{ state, message }` (WebSocket), `greeks` `{ expiry, fetchedAt, strikes: { '22050PE': { delta, iv } } }`, `ltps` `{ expiry, ltps: { '22050PE': price \| null } }` (changed strikes only) |
+| GET | `/api/greeks/stream?expiries=27OCT2026&quotes=27OCT2026:22050PE&atm=27OCT2026` (one per page; `atm`, optional, also sends that expiry's ATM strikes) | — | server-sent events: `status` `{ state, message, source, angelLogin }` (greeks), `feed` `{ state, message }` (WebSocket), `greeks` `{ expiry, fetchedAt, strikes: { '22050PE': { delta, iv } } }`, `ltps` `{ expiry, ltps: { '22050PE': price \| null } }` (changed strikes only) |
 | GET | `/api/daily/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `daily` `{ symbol, updatedAt, date, ltp, today: { open, high, low, highAt, lowAt }, prevDay, prevWeek, currentWeek: { from, high, low }, prevGreen, prevRed, allTimeHigh, high52Week, low52Week, ema }` |
 | GET | `/api/oi/stream?expiry=16DEC2026` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `oi` `{ expiry, requested, atm, eachSide, from, to, strikes, updatedAt, known: { CE, PE }, CE: [{ strike, oi }], PE: [{ strike, oi }] }` (the top 3 of each side, most OI first; `known` counts the strikes with an OI). `expiry` is optional: that expiry while it trades, else the nearest; `requested` echoes it (null without one), so `requested !== expiry` means the nearest stands in |
 | POST | `/api/margin` | JSON `{ positions: [{ expiry: '27OCT2026', strike, type: 'CE' \| 'PE', quantity, buy }] }` | `{ source: 'upstox' \| 'angel' \| null, final, required, benefit, span, exposure, premium, legs, missing, skipped: [{ source, reason }], at }` (`final` is after the margin benefit; `source` is null when every position is offset). More than 50 legs is a 400, Angel One not logged in for 21–50 legs a 503 |

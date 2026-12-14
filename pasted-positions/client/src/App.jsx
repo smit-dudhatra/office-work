@@ -5,11 +5,14 @@ import DataTable from './components/DataTable.jsx';
 import Dropzone from './components/Dropzone.jsx';
 import LoginBanner from './components/LoginBanner.jsx';
 import NearThreshold, { useNearPct } from './components/NearThreshold.jsx';
+import { useClock } from './components/StdDevTable.jsx';
 import TopOi from './components/TopOi.jsx';
 import WorkbookPath from './components/WorkbookPath.jsx';
 import { parseFile, parseText, readWorkbookSheet } from './lib/api.js';
-import { soleExpiry } from './lib/positions.js';
+import { liveRequest, readPositions } from './lib/positions.js';
+import { atmIv, daysToExpiry, standardDeviation } from './lib/stdDev.js';
 import { useLiveDaily } from './lib/useLiveDaily.js';
+import { useLiveGreeks } from './lib/useLiveGreeks.js';
 import { useLiveOi } from './lib/useLiveOi.js';
 import { useTotalSheet } from './lib/useTotalSheet.js';
 
@@ -92,10 +95,35 @@ export default function App() {
   // How close to today's high / low counts as near: the table's Near To rows and the chart's badges
   const [nearPct, setNearPct] = useNearPct();
   const sheet = result?.sheets[sheetIndex];
+  // The sheet's option positions: their expiries, the options to price and the nearest expiry (all empty / null when
+  // the sheet isn't a list of options, or there is no sheet)
+  const request = useMemo(() => liveRequest(sheet ? readPositions(sheet) : null), [sheet]);
   // The NIFTY strikes with the most open interest: the Top 3 OI card, the candle chart's R / S bands, and Max CE / PE
   // OI in the positions header. Of the sheet's expiry when every position in it has the same one, else the nearest.
-  const oiExpiry = useMemo(() => (sheet ? soleExpiry(sheet) : null), [sheet]);
+  const oiExpiry = request.expiries.length === 1 ? request.expiries[0] : null;
   const topOi = useLiveOi(oiExpiry);
+  // The time now, every 30 seconds: the time to expiry of the standard deviation, in the table and on the chart
+  const now = useClock();
+  // The expiry of the chart's SD lines: the positions' nearest one (the Std Deviation table's) while it trades, else
+  // the Top 3 OI card's, the nearest that trades. Its ATM strikes come with the greeks for its ATM IV.
+  const sdExpiry =
+    request.nearest && daysToExpiry(request.nearest, now) > 0 ? request.nearest : (topOi.oi?.expiry ?? null);
+  // One greeks stream for the page: the positions' expiries and prices, and the SD expiry's ATM strikes
+  const greeksExpiries = useMemo(
+    () => (sdExpiry && !request.expiries.includes(sdExpiry) ? [sdExpiry, ...request.expiries] : request.expiries),
+    [request, sdExpiry],
+  );
+  const greeks = useLiveGreeks(greeksExpiries, request.quotes, sdExpiry);
+  // ±1 / ±2 SD of NIFTY around its LTP to that expiry, for the candle chart: the same as the table's Lower / Upper
+  const niftyLtp = daily.daily?.ltp ?? null;
+  const sdAtm = useMemo(
+    () => (sdExpiry ? atmIv(greeks.greeks[sdExpiry]?.strikes, niftyLtp) : null),
+    [greeks.greeks, sdExpiry, niftyLtp],
+  );
+  const chartSd = useMemo(
+    () => (sdExpiry ? standardDeviation({ expiry: sdExpiry, ltp: niftyLtp, atm: sdAtm, now }) : null),
+    [sdExpiry, niftyLtp, sdAtm, now],
+  );
   // The workbook's "Total" sheet of closed trades, for the booked P&L: a dropped workbook's, or read alongside the
   // sheet followed by path
   const totalSheet = useTotalSheet({
@@ -325,7 +353,7 @@ export default function App() {
 
       <DailyAnalysis live={daily} nearPct={nearPct} />
 
-      <DailyCandle live={daily} oi={topOi.oi} nearPct={nearPct} />
+      <DailyCandle live={daily} oi={topOi.oi} sd={chartSd} nearPct={nearPct} />
 
       <TopOi live={topOi} />
 
@@ -354,6 +382,8 @@ export default function App() {
             title={title}
             exportName={exportName(result, sheet)}
             onClear={clear}
+            live={greeks}
+            now={now}
             nifty={daily.daily}
             totalSheet={totalSheet}
             topOi={topOi.oi}

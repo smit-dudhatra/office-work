@@ -182,8 +182,18 @@ export function readPositions(sheet) {
   return positions.some(Boolean) ? { positions, prices } : null;
 }
 
-/** The one expiry every position in `sheet` has ("16DEC2026"), or null when it has several or no positions. */
-export function soleExpiry(sheet) {
-  const expiries = new Set(readPositions(sheet)?.positions.filter(Boolean).map((position) => position.expiry));
-  return expiries.size === 1 ? [...expiries][0] : null;
+/**
+ * What the live data needs from the positions `read` (readPositions' result, null when there are none):
+ * { expiries, quotes, nearest }. `expiries` are the positions' expiries ("16DEC2026"), sorted; `quotes` the options
+ * to price ("16DEC2026:22050PE"), only when there are price columns to put the LTP in; `nearest` the expiry that
+ * settles in the expiry P&L (later ones would still be trading), null without positions.
+ */
+export function liveRequest(read) {
+  const positions = (read?.positions ?? []).filter(Boolean);
+  const expiries = [...new Set(positions.map((position) => position.expiry))].sort();
+  const quotes = read?.prices
+    ? [...new Set(positions.map((position) => `${position.expiry}:${position.strike}${position.type}`))].sort()
+    : [];
+  const nearest = [...expiries].sort((a, b) => expiryOrder(a) - expiryOrder(b))[0] ?? null;
+  return { expiries, quotes, nearest };
 }

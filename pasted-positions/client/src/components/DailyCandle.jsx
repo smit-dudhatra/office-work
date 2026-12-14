@@ -10,10 +10,13 @@ import {
   pctFrom,
   spreadLabels,
 } from '../lib/candleLevels.js';
+import { expiryLabel } from '../lib/positions.js';
+import { SD_MULTIPLES } from '../lib/stdDev.js';
 
 const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const OPEN_KEY = 'daily-candle-open';
 const EMA_KEY = 'daily-candle-emas'; // the EMAs switched on, e.g. "5,21"
+const SD_KEY = 'daily-candle-sd'; // the SD multiples switched on, e.g. "1"
 const OI_KEY = 'daily-candle-oi'; // "false" while the OI strikes are switched off
 const PD_KEY = 'daily-candle-pd'; // "false" while the previous day's high and low are switched off
 const BAND = 7; // px, the width of an OI strike's band
@@ -50,14 +53,14 @@ function store(key, value) {
   }
 }
 
-/** The EMA periods switched on: all of them until the viewer changes it. */
-function readEmas() {
+/** The items of `all` switched on, stored under `key` (e.g. "5,21"): all of them until the viewer changes it. */
+function readPicked(key, all) {
   try {
-    const stored = localStorage.getItem(EMA_KEY);
-    if (stored === null) return EMA_PERIODS;
-    return EMA_PERIODS.filter((period) => stored.split(',').includes(String(period)));
+    const stored = localStorage.getItem(key);
+    if (stored === null) return all;
+    return all.filter((item) => stored.split(',').includes(String(item)));
   } catch {
-    return EMA_PERIODS;
+    return all;
   }
 }
 
@@ -179,15 +182,17 @@ function LineKey({ group }) {
  * NIFTY 50's candle for today (open, high, low and the LTP as the close), live, with the levels of the daily analysis
  * drawn across it: today's open / high / low, this week's high / low, the previous day's close and high / low (the
  * high and low switched on or off here), the previous week's high / low / close, the 5 / 21 / 252 EMAs (each switched
- * on or off here), the 52-week high / low when the LTP is
- * within 1% of them, and the strikes with the most OI: CE as resistance R1–R3, PE as support S1–S3 (switched on or
- * off here). Today High's % is a green badge and Today Low's a red one while within `nearPct` % of the LTP (the
- * NearThreshold slider). `live` comes from useLiveDaily, `oi` from useLiveOi (null until the first update).
+ * on or off here), the LTP ± 1 SD and ± 2 SD to the expiry (each switched on or off here), the 52-week high / low
+ * when the LTP is within 1% of them, and the strikes with the most OI: CE as resistance R1–R3, PE as support S1–S3
+ * (switched on or off here). Today High's % is a green badge and Today Low's a red one while within `nearPct` % of the
+ * LTP (the NearThreshold slider). `live` comes from useLiveDaily, `oi` from useLiveOi (null until the first update),
+ * `sd` from standardDeviation() (null while there is no expiry for it).
  */
-export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
+export default function DailyCandle({ live, oi, sd = null, nearPct = NEAR_PCT }) {
   const { daily } = live;
   const [open, setOpen] = useState(() => readOn(OPEN_KEY));
-  const [emas, setEmas] = useState(readEmas);
+  const [emas, setEmas] = useState(() => readPicked(EMA_KEY, EMA_PERIODS));
+  const [sds, setSds] = useState(() => readPicked(SD_KEY, SD_MULTIPLES));
   const [showOi, setShowOi] = useState(() => readOn(OI_KEY));
   const [showPd, setShowPd] = useState(() => readOn(PD_KEY));
   const [active, setActive] = useState(null); // key of the line pointed at or focused
@@ -202,10 +207,11 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
     });
   }
 
-  function toggleEma(period) {
-    setEmas((prev) => {
-      const next = EMA_PERIODS.filter((p) => (p === period ? !prev.includes(p) : prev.includes(p)));
-      store(EMA_KEY, next.join(','));
+  /** Switches `item` of `all` on or off in the list `setPicked` holds, remembered under `key`. */
+  function togglePicked(setPicked, key, all, item) {
+    setPicked((prev) => {
+      const next = all.filter((p) => (p === item ? !prev.includes(p) : prev.includes(p)));
+      store(key, next.join(','));
       return next;
     });
   }
@@ -225,10 +231,18 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
   }
 
   const levels = useMemo(
-    () => (daily ? candleLevels(daily, emas, showOi ? oi : null, showPd) : null),
-    [daily, emas, showOi, oi, showPd],
+    () =>
+      daily
+        ? candleLevels(daily, { emaPeriods: emas, oi: showOi ? oi : null, prevDayRange: showPd, sd, sdMultiples: sds })
+        : null,
+    [daily, emas, showOi, oi, showPd, sd, sds],
   );
   const oiWaiting = showOi && !(oi?.CE.length || oi?.PE.length);
+  // Why the SD lines switched on aren't drawn, or null when they are
+  let sdNote = null;
+  if (sds.length && !sd) sdNote = 'waiting for the nearest expiry (from the Top 3 OI card).';
+  else if (sds.length && sd.waiting) sdNote = `waiting for the ATM IV of the ${expiryLabel(sd.expiry)} expiry.`;
+  else if (sds.length && sd.expired) sdNote = `the ${expiryLabel(sd.expiry)} expiry has closed.`;
   const chart = useMemo(
     () => (daily && levels && measured ? layout(daily, levels.lines, width, closeName, nearPct) : null),
     [daily, levels, measured, width, closeName, nearPct],
@@ -307,9 +321,23 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
                     type="button"
                     aria-pressed={emas.includes(period)}
                     title={`${emas.includes(period) ? 'Hide' : 'Show'} the ${period} EMA line`}
-                    onClick={() => toggleEma(period)}
+                    onClick={() => togglePicked(setEmas, EMA_KEY, EMA_PERIODS, period)}
                   >
                     {period}
+                  </button>
+                ))}
+              </span>
+              <span className="candle-toggle-label">SD</span>
+              <span className="unit-toggle" role="group" aria-label="SD lines shown">
+                {SD_MULTIPLES.map((multiple) => (
+                  <button
+                    key={multiple}
+                    type="button"
+                    aria-pressed={sds.includes(multiple)}
+                    title={`${sds.includes(multiple) ? 'Hide' : 'Show'} the +${multiple} SD and −${multiple} SD lines: the LTP ± ${multiple} SD to the expiry, from its ATM IV`}
+                    onClick={() => togglePicked(setSds, SD_KEY, SD_MULTIPLES, multiple)}
+                  >
+                    {multiple}
                   </button>
                 ))}
               </span>
@@ -505,10 +533,11 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
             )}
           </p>
 
-          {(!today || oiWaiting || levels.far.length > 0) && (
+          {(!today || oiWaiting || sdNote || levels.far.length > 0) && (
             <ul className="candle-notes">
               {!today && <li>Today&apos;s candle starts at 9:15 AM IST; until then only the levels and the LTP show.</li>}
               {oiWaiting && <li>OI levels: waiting for the open interest of the strikes (see the Top 3 OI card).</li>}
+              {sdNote && <li>SD lines: {sdNote}</li>}
               {levels.far.map((level) => (
                 <li key={level.key}>
                   {level.name} {price(level.value)} is {Math.abs(level.pct).toFixed(2)}%{' '}

@@ -32,6 +32,8 @@
   --level-prev: #f47230;
   --level-year: #00b894;
   --level-ema: #7b8391; /* neutral, apart from the three hues */
+  /* SD lines: clears every colour above and the OI bands' red / green (CVD ΔE >= 8, normal-vision >= 15, 3:1) */
+  --level-sd: #9b259b;
   color-scheme: light;
 }
 
@@ -60,6 +62,7 @@
     --level-prev: #e76624;
     --level-year: #00a888;
     --level-ema: #8a919e;
+    --level-sd: #bc48bb;
     color-scheme: dark;
   }
 }
@@ -1427,6 +1430,11 @@ thead th.col-live {
   font-size: 12px;
 }
 
+/* A switch group's name after another group, e.g. SD after the EMAs */
+.candle-toggle-label {
+  margin-left: 12px;
+}
+
 .candle-legend {
   display: flex;
   flex-wrap: wrap;
@@ -1473,6 +1481,10 @@ thead th.col-live {
 
 .tone-ema {
   --level: var(--level-ema);
+}
+
+.tone-sd {
+  --level: var(--level-sd);
 }
 
 /* OI strikes: resistance red, support green, as the theme's text-safe up / down colours */
