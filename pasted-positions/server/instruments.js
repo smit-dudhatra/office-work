@@ -105,19 +105,31 @@ export async function niftyLotSizes() {
 }
 
 /**
+ * An expiry and its strikes that have both a CE and a PE listed, lowest first:
+ * { expiry: '08DEC2026', strikes: [{ strike, CE: token, PE: token }] }, or null when it has none.
+ */
+function chainOf(expiry) {
+  const strikes = [...(chains.get(expiry) ?? [])]
+    .filter(([, pair]) => pair.CE && pair.PE)
+    .map(([strike, pair]) => ({ strike, CE: pair.CE, PE: pair.PE }))
+    .sort((a, b) => a.strike - b.strike);
+  return strikes.length ? { expiry, strikes } : null;
+}
+
+/**
  * The nearest NIFTY expiry still trading at `now` (an expiry day counts until 3:40 PM IST, as in angel_nifty_oi.py)
- * and its strikes that have both a CE and a PE listed, lowest first:
- * { expiry: '08DEC2026', strikes: [{ strike, CE: token, PE: token }] }, or null when Angel lists none.
+ * and its strikes, as chainOf gives them; null when Angel lists none.
  */
 export async function niftyNearestChain(now = Date.now()) {
   await ensureLoaded();
   const expiry = [...chains.keys()]
     .filter((code) => expiryEnd(code) > now)
     .sort((a, b) => expiryEnd(a) - expiryEnd(b))[0];
-  if (!expiry) return null;
-  const strikes = [...chains.get(expiry)]
-    .filter(([, pair]) => pair.CE && pair.PE)
-    .map(([strike, pair]) => ({ strike, CE: pair.CE, PE: pair.PE }))
-    .sort((a, b) => a.strike - b.strike);
-  return strikes.length ? { expiry, strikes } : null;
+  return expiry ? chainOf(expiry) : null;
+}
+
+/** `expiry` ("16DEC2026") and its strikes, as chainOf gives them, while it is still trading at `now`; else null. */
+export async function niftyChain(expiry, now = Date.now()) {
+  await ensureLoaded();
+  return expiryEnd(expiry) > now ? chainOf(expiry) : null;
 }

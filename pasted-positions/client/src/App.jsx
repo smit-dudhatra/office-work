@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DailyAnalysis from './components/DailyAnalysis.jsx';
 import DailyCandle from './components/DailyCandle.jsx';
 import DataTable from './components/DataTable.jsx';
@@ -8,6 +8,7 @@ import NearThreshold, { useNearPct } from './components/NearThreshold.jsx';
 import TopOi from './components/TopOi.jsx';
 import WorkbookPath from './components/WorkbookPath.jsx';
 import { parseFile, parseText, readWorkbookSheet } from './lib/api.js';
+import { soleExpiry } from './lib/positions.js';
 import { useLiveDaily } from './lib/useLiveDaily.js';
 import { useLiveOi } from './lib/useLiveOi.js';
 import { useTotalSheet } from './lib/useTotalSheet.js';
@@ -90,8 +91,11 @@ export default function App() {
   const daily = useLiveDaily();
   // How close to today's high / low counts as near: the table's Near To rows and the chart's badges
   const [nearPct, setNearPct] = useNearPct();
-  // The NIFTY strikes with the most open interest: the Top 3 OI card, and Max CE / PE OI in the positions header
-  const topOi = useLiveOi();
+  const sheet = result?.sheets[sheetIndex];
+  // The NIFTY strikes with the most open interest: the Top 3 OI card, the candle chart's R / S bands, and Max CE / PE
+  // OI in the positions header. Of the sheet's expiry when every position in it has the same one, else the nearest.
+  const oiExpiry = useMemo(() => (sheet ? soleExpiry(sheet) : null), [sheet]);
+  const topOi = useLiveOi(oiExpiry);
   // The workbook's "Total" sheet of closed trades, for the booked P&L: a dropped workbook's, or read alongside the
   // sheet followed by path
   const totalSheet = useTotalSheet({
@@ -273,7 +277,6 @@ export default function App() {
     setStatus(null);
   }
 
-  const sheet = result?.sheets[sheetIndex];
   let title = '';
   if (result?.source.kind === 'paste') title = `Pasted at ${timeLabel(result.receivedAt)}`;
   else if (result?.source.kind === 'path') title = `${result.source.name} › ${result.source.sheet}`;

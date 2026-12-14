@@ -15,6 +15,7 @@ const TWO_DECIMALS = { type: 'number', decimals: 2 };
 const OPEN_KEY = 'daily-candle-open';
 const EMA_KEY = 'daily-candle-emas'; // the EMAs switched on, e.g. "5,21"
 const OI_KEY = 'daily-candle-oi'; // "false" while the OI strikes are switched off
+const PD_KEY = 'daily-candle-pd'; // "false" while the previous day's high and low are switched off
 const BAND = 7; // px, the width of an OI strike's band
 const HEIGHT = 400;
 const PAD = 16; // px above the top of the price scale and below its bottom
@@ -176,8 +177,9 @@ function LineKey({ group }) {
 
 /**
  * NIFTY 50's candle for today (open, high, low and the LTP as the close), live, with the levels of the daily analysis
- * drawn across it: today's open / high / low, this week's high / low, the previous day's close, the previous week's
- * high / low / close, the 5 / 21 / 252 EMAs (each switched on or off here), the 52-week high / low when the LTP is
+ * drawn across it: today's open / high / low, this week's high / low, the previous day's close and high / low (the
+ * high and low switched on or off here), the previous week's high / low / close, the 5 / 21 / 252 EMAs (each switched
+ * on or off here), the 52-week high / low when the LTP is
  * within 1% of them, and the strikes with the most OI: CE as resistance R1–R3, PE as support S1–S3 (switched on or
  * off here). Today High's % is a green badge and Today Low's a red one while within `nearPct` % of the LTP (the
  * NearThreshold slider). `live` comes from useLiveDaily, `oi` from useLiveOi (null until the first update).
@@ -187,6 +189,7 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
   const [open, setOpen] = useState(() => readOn(OPEN_KEY));
   const [emas, setEmas] = useState(readEmas);
   const [showOi, setShowOi] = useState(() => readOn(OI_KEY));
+  const [showPd, setShowPd] = useState(() => readOn(PD_KEY));
   const [active, setActive] = useState(null); // key of the line pointed at or focused
   const [chartRef, measured] = useWidth();
   const width = Math.max(MIN_WIDTH, measured);
@@ -214,9 +217,16 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
     });
   }
 
+  function togglePd() {
+    setShowPd((prev) => {
+      store(PD_KEY, String(!prev));
+      return !prev;
+    });
+  }
+
   const levels = useMemo(
-    () => (daily ? candleLevels(daily, emas, showOi ? oi : null) : null),
-    [daily, emas, showOi, oi],
+    () => (daily ? candleLevels(daily, emas, showOi ? oi : null, showPd) : null),
+    [daily, emas, showOi, oi, showPd],
   );
   const oiWaiting = showOi && !(oi?.CE.length || oi?.PE.length);
   const chart = useMemo(
@@ -302,6 +312,16 @@ export default function DailyCandle({ live, oi, nearPct = NEAR_PCT }) {
                     {period}
                   </button>
                 ))}
+              </span>
+              <span className="unit-toggle" role="group" aria-label="Previous day's high and low shown">
+                <button
+                  type="button"
+                  aria-pressed={showPd}
+                  title={`${showPd ? 'Hide' : 'Show'} the previous day's high and low lines`}
+                  onClick={togglePd}
+                >
+                  PD
+                </button>
               </span>
               <span className="unit-toggle" role="group" aria-label="OI strikes shown">
                 <button

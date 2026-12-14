@@ -31,13 +31,14 @@ export function pctFrom(ltp, value) {
 
 /**
  * The lines to draw, highest first: [{ key, value, group, parts: [{ key, group, name, value, detail }] }], with the
- * EMAs of `emaPeriods` (those switched on) and, given `oi` (a Top OI update, each side most OI first), its strikes:
- * CE as resistance R1–R3 and PE as support S1–S3, 1 being the most OI. Levels at the same price (to the paisa)
+ * EMAs of `emaPeriods` (those switched on), the previous day's high and low while `prevDayRange` is on and, given
+ * `oi` (a Top OI update, each side most OI first), its strikes: CE as resistance R1–R3 and PE as support S1–S3, 1
+ * being the most OI. Levels at the same price (to the paisa)
  * share a line, styled by the first part: the OI strikes', then today's, this week's, the previous day's, the
  * previous week's, the EMAs and the 52-week ones. `far` lists the 52-week levels left out because they are more
  * than NEAR_52W_PCT % from the LTP: [{ key, name, value, pct }].
  */
-export function candleLevels(daily, emaPeriods = EMA_PERIODS, oi = null) {
+export function candleLevels(daily, emaPeriods = EMA_PERIODS, oi = null, prevDayRange = true) {
   const { ltp, date, today, prevDay, prevWeek, currentWeek, high52Week, low52Week, ema } = daily;
   const levels = [];
   const add = (key, group, name, value, detail) => {
@@ -73,7 +74,12 @@ export function candleLevels(daily, emaPeriods = EMA_PERIODS, oi = null) {
     add('weekHigh', 'week', 'Week High', currentWeek.high, span);
     add('weekLow', 'week', 'Week Low', currentWeek.low, span);
   }
-  if (prevDay) add('prevDayClose', 'prevDay', 'Prev Day Close', prevDay.close, dayLabel(prevDay.date));
+  if (prevDay) {
+    const prevDayText = dayLabel(prevDay.date);
+    if (prevDayRange) add('prevDayHigh', 'prevDay', 'Prev Day High', prevDay.high, prevDayText);
+    add('prevDayClose', 'prevDay', 'Prev Day Close', prevDay.close, prevDayText);
+    if (prevDayRange) add('prevDayLow', 'prevDay', 'Prev Day Low', prevDay.low, prevDayText);
+  }
   if (prevWeek) {
     const span = `${dayLabel(prevWeek.from)} to ${dayLabel(prevWeek.to)}`;
     add('prevWeekHigh', 'prevWeek', 'Prev Week High', prevWeek.high, span);

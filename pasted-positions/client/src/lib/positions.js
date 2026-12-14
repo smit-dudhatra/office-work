@@ -181,3 +181,9 @@ export function readPositions(sheet) {
   });
   return positions.some(Boolean) ? { positions, prices } : null;
 }
+
+/** The one expiry every position in `sheet` has ("16DEC2026"), or null when it has several or no positions. */
+export function soleExpiry(sheet) {
+  const expiries = new Set(readPositions(sheet)?.positions.filter(Boolean).map((position) => position.expiry));
+  return expiries.size === 1 ? [...expiries][0] : null;
+}

@@ -322,8 +322,9 @@ points and as a % of the LTP, whether it's out of or in the money, then the opti
 CE (and PE) strike with the most open interest, with its OI in lakhs, e.g. `26,000 · 225.96 L`. They move with
 the card, and show *…* until it has OI.
 
-- They're the card's strikes, ATM ± 10 of the nearest NIFTY expiry, whatever the sheet holds. When that isn't the
-  positions' nearest expiry, the label names it, e.g. *Max CE OI (08 Dec)*.
+- They're the card's strikes: ATM ± 10 of the positions' expiry when every position has the same one, else of the
+  nearest NIFTY expiry (see [Top 3 OI](#top-3-oi)). When that isn't the positions' nearest expiry, the label names
+  it, e.g. *Max CE OI (08 Dec)*.
 - Hovering one gives the strikes it's ranked across and the exact OI.
 
 ### Margin
@@ -511,6 +512,7 @@ LTP. It can be hidden (the choice is remembered in this browser).
 | Today Open / High / Low | blue, solid |
 | Week High / Low: this calendar week so far, today included | blue, dashed |
 | Prev Day Close | orange, solid |
+| Prev Day High / Low | orange, solid; switched on or off with the card's PD button |
 | Prev Week High / Low / Close | orange, dashed |
 | 5 / 21 / 252 EMA: of the daily closes, with the LTP as today's close (as in the table) | grey, dash-dot; each switched on or off with the card's EMA buttons |
 | 52W High / Low: since the same date a year back, today included | aqua, dotted; drawn only when the LTP is within 1% of it |
@@ -519,10 +521,11 @@ LTP. It can be hidden (the choice is remembered in this browser).
 
 - The price scale fits every line drawn, today's candle and the LTP. The 252 EMA can be several % away and shrink
   everything else, so it (or any EMA) can be switched off: all three are on until changed, and the choice is
-  remembered in this browser. Levels at the same price share one line and one
+  remembered in this browser. The PD button works the same way for the previous day's high and low (on until
+  switched off, remembered in this browser). Levels at the same price share one line and one
   label (*Today High · Week High*). Labels too close together are spread apart, each joined to its line by a leader.
-- The OI strikes are the Top 3 OI card's, live (see [Top 3 OI](#top-3-oi)): the nearest expiry, ranked across the
-  ATM strike ± 10. Each label carries the strike's OI in lakhs (*R1 (225.96 L)*); the pointer readout adds the rank
+- The OI strikes are the Top 3 OI card's, live (see [Top 3 OI](#top-3-oi)): the positions' expiry when every
+  position has the same one, else the nearest expiry, ranked across the ATM strike ± 10. Each label carries the strike's OI in lakhs (*R1 (225.96 L)*); the pointer readout adds the rank
   and expiry. The OI button is on until switched off, remembered in this browser; while the OI hasn't come yet, a
   note under the chart says so.
 - The candle has its outline and wicks in the text colour (white in dark mode, near-black in light) and its body
@@ -545,6 +548,12 @@ choice is remembered in this browser). The strikes are chosen and ranked as `ang
 
 - The nearest NIFTY expiry still trading (an expiry day counts until 3:40 PM IST, then the next one takes over), and
   only strikes Angel's instrument list has both a CE and a PE for.
+- When the table shown (pasted, dropped or opened by path; the selected sheet of a workbook) has positions that all
+  have the same expiry, that expiry instead, and the header says so: *NIFTY 16 Dec (positions) · ATM …*. With two or
+  more expiries in the table, or none, it stays the nearest. The Top 3 OI card, the candle chart's R / S bands and
+  [Max CE / PE OI](#max-ce--pe-oi) always show the same expiry.
+- If the positions' expiry isn't trading (after 3:40 PM on its expiry day, or Angel One doesn't list it), the card
+  shows the nearest expiry instead, with a note saying why.
 - **ATM** is the strike nearest the NIFTY 50 LTP (halfway between two, the higher). The ATM and 10 listed strikes
   either side of it are ranked: 21 strikes, 42 options. The card's header names them, e.g.
   *NIFTY 08 Dec · ATM 25,750 ± 10 (25,250 – 26,250)*. The range moves once NIFTY is more than a strike from its
@@ -610,7 +619,7 @@ included (this app only reads market data); delete the file to log out.
 | POST | `/api/workbook/read` | JSON `{ path, sheet, since? }` | `{ source, token, sheets: [table] }`, or `{ source, token, unchanged: true }` when the sheet is as it was at `since` (an earlier `token`). `source` = `{ kind: 'path', path, name, sheet, via: 'excel' \| 'file', readAt, modifiedAt? }`. While Excel is busy, a read with `since` is a 409 `{ error, busy: true }` |
 | GET | `/api/greeks/stream?expiries=27OCT2026&quotes=27OCT2026:22050PE` | — | server-sent events: `status` `{ state, message, source, angelLogin }` (greeks), `feed` `{ state, message }` (WebSocket), `greeks` `{ expiry, fetchedAt, strikes: { '22050PE': { delta, iv } } }`, `ltps` `{ expiry, ltps: { '22050PE': price \| null } }` (changed strikes only) |
 | GET | `/api/daily/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `daily` `{ symbol, updatedAt, date, ltp, today: { open, high, low, highAt, lowAt }, prevDay, prevWeek, currentWeek: { from, high, low }, prevGreen, prevRed, allTimeHigh, high52Week, low52Week, ema }` |
-| GET | `/api/oi/stream` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `oi` `{ expiry, atm, eachSide, from, to, strikes, updatedAt, known: { CE, PE }, CE: [{ strike, oi }], PE: [{ strike, oi }] }` (the top 3 of each side, most OI first; `known` counts the strikes with an OI) |
+| GET | `/api/oi/stream?expiry=16DEC2026` | — | server-sent events: `status` `{ state, message, source, angelLogin }`, `oi` `{ expiry, requested, atm, eachSide, from, to, strikes, updatedAt, known: { CE, PE }, CE: [{ strike, oi }], PE: [{ strike, oi }] }` (the top 3 of each side, most OI first; `known` counts the strikes with an OI). `expiry` is optional: that expiry while it trades, else the nearest; `requested` echoes it (null without one), so `requested !== expiry` means the nearest stands in |
 | POST | `/api/margin` | JSON `{ positions: [{ expiry: '27OCT2026', strike, type: 'CE' \| 'PE', quantity, buy }] }` | `{ source: 'upstox' \| 'angel' \| null, final, required, benefit, span, exposure, premium, legs, missing, skipped: [{ source, reason }], at }` (`final` is after the margin benefit; `source` is null when every position is offset). More than 50 legs is a 400, Angel One not logged in for 21–50 legs a 503 |
 | GET | `/api/lot-sizes?expiries=27OCT2026,03NOV2026` | — | `{ '27OCT2026': 65 }`, null for an expiry Angel One doesn't list |
 | POST | `/api/angel/login` | JSON `{ totp }` | `{ ok: true }` |

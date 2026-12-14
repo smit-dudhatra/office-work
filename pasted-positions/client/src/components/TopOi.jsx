@@ -52,10 +52,20 @@ function missingNote(oi) {
   return `No OI yet for ${parts} of the ${oi.strikes} strikes; they are left out of the ranking until it comes.`;
 }
 
+/** Why the positions' expiry isn't the one shown, or null when it is (or the nearest was asked for). */
+function fallbackNote(oi) {
+  if (!oi.requested || oi.requested === oi.expiry) return null;
+  return (
+    `Every position expires on ${expiryLabel(oi.requested)}, which isn't trading (it has ended, or Angel One doesn't ` +
+    `list it), so this is the nearest expiry, ${expiryLabel(oi.expiry)}.`
+  );
+}
+
 /**
- * The NIFTY strikes with the most CE and PE open interest, side by side: the nearest expiry, the strike nearest the
- * NIFTY LTP and 10 listed strikes either side of it, as angel_nifty_oi.py ranks them. A Desc | Asc switch orders the
- * top 3 by OI, shown in lakhs. `live` comes from useLiveOi.
+ * The NIFTY strikes with the most CE and PE open interest, side by side: the expiry of the positions when they all
+ * have the same one, else the nearest; the strike nearest the NIFTY LTP and 10 listed strikes either side of it, as
+ * angel_nifty_oi.py ranks them. A Desc | Asc switch orders the top 3 by OI, shown in lakhs. `live` comes from
+ * useLiveOi.
  */
 export default function TopOi({ live }) {
   const { oi } = live;
@@ -77,6 +87,8 @@ export default function TopOi({ live }) {
 
   const rows = oi ? topOiRows(oi, order) : [];
   const note = oi && missingNote(oi);
+  const fallback = oi && fallbackNote(oi);
+  const pinned = Boolean(oi?.requested) && oi.requested === oi.expiry;
   const strike = (value) => formatCell(value, WHOLE);
 
   return (
@@ -88,12 +100,14 @@ export default function TopOi({ live }) {
             <span
               className="toolbar-count"
               title={
-                `Ranked across ${oi.strikes} strikes of the ${expiryLabel(oi.expiry)} expiry: ${strike(oi.atm)}, the strike ` +
+                `Ranked across ${oi.strikes} strikes of the ${expiryLabel(oi.expiry)} expiry ` +
+                `(${pinned ? 'the one every position has' : 'the nearest'}): ${strike(oi.atm)}, the strike ` +
                 `nearest the NIFTY LTP, and ${oi.eachSide} listed strikes either side. The range moves once NIFTY is more ` +
                 'than a strike from its centre. Ties go to the lower strike.'
               }
             >
-              NIFTY {expiryLabel(oi.expiry)} · ATM {strike(oi.atm)} ± {oi.eachSide} ({strike(oi.from)} – {strike(oi.to)})
+              NIFTY {expiryLabel(oi.expiry)}
+              {pinned && ' (positions)'} · ATM {strike(oi.atm)} ± {oi.eachSide} ({strike(oi.from)} – {strike(oi.to)})
             </span>
           )}
         </div>
@@ -150,6 +164,7 @@ export default function TopOi({ live }) {
             <p className="delta-note">Waiting for the open interest of the strikes…</p>
           )}
           {rows.length > 0 && note && <p className="delta-note">{note}</p>}
+          {fallback && <p className="delta-note">{fallback}</p>}
         </div>
       )}
     </section>
