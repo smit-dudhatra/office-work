@@ -73,9 +73,17 @@ function breakevenTitle(net, text) {
 /**
  * The highest expiry P&L on one side of the NIFTY LTP (`side` 'below' / 'above'), from net.aroundLtp: the amount,
  * and under it the NIFTY close(s) it's made at with their distance from the LTP. '…' while the LTP is unknown, '—'
- * when the simulator's table has no close on that side.
+ * when the simulator's table has no close on that side, or when `off` (no breakeven: no entry prices).
  */
-function SideMax({ side, net }) {
+function SideMax({ side, net, off }) {
+  if (off) {
+    return (
+      <div>
+        <dt>Max profit {side} LTP</dt>
+        <dd>—</dd>
+      </div>
+    );
+  }
   const mark = net.aroundLtp?.[side] ?? null;
   const ltp = net.spot === null ? '' : ` (${formatCell(net.spot, TWO_DECIMALS)})`;
   const title = [
@@ -109,6 +117,7 @@ const signedFigure = (value) => `${roundTo(value, 2) > 0 ? '+' : ''}${formatCell
 
 /** The hover text of the first CE / PE: which option it is and how the distance is measured. */
 function firstTitle(type, net) {
+  if (!net.sells) return 'No SELL positions.';
   if (!net.first) return 'Waiting for the NIFTY 50 LTP.';
   return [
     `The ${type === 'CE' ? 'lowest' : 'highest'} SELL ${type} strike (flips included) in the ` +
@@ -132,7 +141,7 @@ const MONEYNESS_CLASS = { OTM: 'pos', ITM: 'neg', ATM: '' };
  */
 function FirstLeg({ type, net }) {
   const leg = net.first?.[type] ?? null;
-  let value = '…'; // waiting for the NIFTY LTP
+  let value = net.sells ? '…' : '—'; // waiting for the NIFTY LTP, or nothing sold
   let sub = null;
   if (net.first && !leg) {
     value = '—';
@@ -237,18 +246,19 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
   const final = margin.margin?.final ?? null;
   // The last margin stays on screen, dimmed, while the next one loads or the server can't be reached
   const marginClass = final === null ? undefined : stale ? 'has-tip is-stale' : 'has-tip';
-  const returnOnMargin = net.pnl !== null && final > 0 ? (net.pnl / final) * 100 : null;
+  const pnl = net.hasPrices ? net.pnl : null;
+  const returnOnMargin = pnl !== null && final > 0 ? (pnl / final) * 100 : null;
   const breakeven = net.hasPrices && net.breakeven ? breakevenText(net.breakeven, net.spot) : null;
+  // Three fixed rows of five, every tile always in its place ('—' when it has nothing to show):
+  // P&L and payoff / first strikes and top OI / margin, delta and positions
   return (
     <section className="delta-summary" aria-label="Position P&L, margin and delta">
-      <dl className="delta-figures">
-        {net.hasPrices && (
-          <div>
-            <dt>Live P&amp;L</dt>
-            <dd className={net.pnl === null ? undefined : signClass(roundTo(net.pnl, 2))}>{figure(net.pnl)}</dd>
-          </div>
-        )}
-        {net.hasPrices && (
+      <dl className="delta-figures delta-grid">
+        <div>
+          <dt>Live P&amp;L</dt>
+          <dd className={pnl === null ? undefined : signClass(roundTo(pnl, 2))}>{figure(pnl)}</dd>
+        </div>
+        {net.hasPrices ? (
           <div>
             <dt>
               Expiry P&amp;L
@@ -263,8 +273,13 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
               {net.spot === null ? '…' : figure(net.expiryPnl)}
             </dd>
           </div>
+        ) : (
+          <div>
+            <dt>Expiry P&amp;L</dt>
+            <dd>—</dd>
+          </div>
         )}
-        {breakeven && (
+        {breakeven ? (
           <div>
             <dt>
               Breakeven
@@ -280,13 +295,22 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
               </span>
             </dd>
           </div>
+        ) : (
+          <div>
+            <dt>Breakeven</dt>
+            <dd>—</dd>
+          </div>
         )}
-        {breakeven && ['below', 'above'].map((side) => <SideMax key={side} side={side} net={net} />)}
-        {net.sells > 0 && ['CE', 'PE'].map((type) => <FirstLeg key={type} type={type} net={net} />)}
+        {['below', 'above'].map((side) => (
+          <SideMax key={side} side={side} net={net} off={!breakeven} />
+        ))}
+        {['CE', 'PE'].map((type) => (
+          <FirstLeg key={type} type={type} net={net} />
+        ))}
         {['CE', 'PE'].map((type) => (
           <MaxOi key={`oi-${type}`} type={type} oi={topOi} nearestExpiry={net.nearestExpiry} />
         ))}
-        <div>
+        <div className="delta-row-start">
           <dt className="margin-label">
             Margin (NRML)
             <button
@@ -304,14 +328,12 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
             {final !== null ? figure(final) : stale ? '…' : '—'}
           </dd>
         </div>
-        {net.hasPrices && (
-          <div>
-            <dt>Return on margin</dt>
-            <dd className={returnOnMargin === null ? undefined : signClass(roundTo(returnOnMargin, 2))}>
-              {returnOnMargin === null ? '—' : formatCell(returnOnMargin, PERCENT)}
-            </dd>
-          </div>
-        )}
+        <div>
+          <dt>Return on margin</dt>
+          <dd className={returnOnMargin === null ? undefined : signClass(roundTo(returnOnMargin, 2))}>
+            {returnOnMargin === null ? '—' : formatCell(returnOnMargin, PERCENT)}
+          </dd>
+        </div>
         <div>
           <dt>Net delta (qty)</dt>
           <dd>{figure(net.qty)}</dd>

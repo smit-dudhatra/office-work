@@ -506,6 +506,23 @@ kbd {
   margin: 0;
 }
 
+/*
+ * The position summary: a fixed grid of 3 rows x 5 columns (P&L and payoff / first strikes and top OI / margin, delta
+ * and positions), so tiles never move between rows. On a narrow screen it scrolls sideways instead of wrapping.
+ */
+.delta-figures.delta-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(190px, 1fr));
+  gap: 18px 28px;
+  width: 100%;
+  overflow-x: auto;
+}
+
+/* The strikes row has 4 tiles: the margin starts the third row */
+.delta-grid .delta-row-start {
+  grid-column-start: 1;
+}
+
 .delta-figures dt {
   color: var(--text-muted);
   font-size: 12px;
@@ -1457,9 +1474,92 @@ thead th.col-live {
   stroke-linecap: round;
 }
 
+/* The range battery, then the chart taking the rest of the width */
+.candle-plot {
+  display: flex;
+  gap: 14px;
+}
+
 .candle-chart {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
+}
+
+/* Today's range as a battery: low 0% to high 100%, the fill red to green, outlined in the text colour */
+.candle-battery {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 56px;
+  padding-top: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  outline: none;
+}
+
+.candle-battery:focus-visible {
+  box-shadow: 0 0 0 2px var(--border);
+}
+
+.candle-battery-cap {
+  width: 20px;
+  height: 6px;
+  background: var(--text);
+  border-radius: 3px 3px 0 0;
+}
+
+.candle-battery-shell {
+  position: relative;
+  flex: 1;
+  width: 52px;
+  border: 2px solid var(--text);
+  border-radius: 8px;
+}
+
+.candle-battery.is-active .candle-battery-shell {
+  border-width: 3px;
+}
+
+.candle-battery-fill {
+  position: absolute;
+  left: 3px;
+  right: 3px;
+  bottom: 3px;
+  border-radius: 4px;
+  transition:
+    height 250ms ease-out,
+    background-color 250ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .candle-battery-fill {
+    transition: none;
+  }
+}
+
+/* The % on a surface-coloured pill, so it reads over any fill in either theme */
+.candle-battery-pct {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 1px 4px;
+  background: var(--surface);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.candle-battery-name {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .candle-chart svg {

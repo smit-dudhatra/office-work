@@ -515,6 +515,7 @@ LTP. It can be hidden (the choice is remembered in this browser).
 | Prev Day Close | orange, solid |
 | Prev Day High / Low | orange, solid; switched on or off with the card's PD button |
 | Prev Week High / Low / Close | orange, dashed |
+| Last Green Low: the low of the last day that closed above its open; Last Red High: the high of the last day that closed below its open (today not counted; the table's Prev Green Low / Prev Red High) | green / red, round dots; switched on or off together with the card's G/R button |
 | 5 / 21 / 252 EMA: of the daily closes, with the LTP as today's close (as in the table) | grey, dash-dot; each switched on or off with the card's EMA buttons |
 | +1 / −1 SD and +2 / −2 SD: the LTP ± 1 SD and ± 2 SD to the expiry, from its ATM IV (see [Standard deviation](#standard-deviation-expected-move)) | purple, long dashes; 1 SD and 2 SD each switched on or off with the card's SD buttons |
 | 52W High / Low: since the same date a year back, today included | aqua, dotted; drawn only when the LTP is within 1% of it |
@@ -524,9 +525,9 @@ LTP. It can be hidden (the choice is remembered in this browser).
 - The price scale fits every line drawn, today's candle and the LTP. The 252 EMA can be several % away and shrink
   everything else, so it (or any EMA) can be switched off: all three are on until changed, and the choice is
   remembered in this browser. The SD buttons work the same way, 1 SD and 2 SD each (2 SD is often 3–4% away). The PD
-  button works the same way for the previous day's high and low (on until
-  switched off, remembered in this browser). Levels at the same price share one line and one
-  label (*Today High · Week High*). Labels too close together are spread apart, each joined to its line by a leader.
+  button works the same way for the previous day's high and low, and the G/R button for the last green low and last
+  red high (each on until switched off, remembered in this browser). Levels at the same price share one line and one
+  label (*Today High · Week High*; when the previous day was green, *Prev Day Low · Last Green Low*). Labels too close together are spread apart, each joined to its line by a leader.
 - The SD lines are the Std Deviation table's Lower and Upper (see
   [Standard deviation](#standard-deviation-expected-move)): NIFTY LTP ∓ 1 SD / 2 SD, 1 SD = LTP × ATM IV ×
   √(calendar days to expiry ÷ 365). They sit around the LTP, so they move with it and each line's % is the SD as a %
@@ -542,6 +543,11 @@ LTP. It can be hidden (the choice is remembered in this browser).
   filled by direction: green when the close (the LTP) is above the open, red below it, grey when they're equal.
 - The LTP is a tag in the label column, in the candle's colour; before 9:15 AM it goes by the previous day's close
   instead. While the market is closed it reads *Close*.
+- Left of the chart, a battery as tall as the chart shows where the LTP sits in today's range: empty at Today Low
+  (0%), half full at the range's midpoint (50%), full at Today High (100%), with the % written on it. Its fill runs
+  from red at 0% through orange and yellow (50%) to green at 100%. Pointing at it (or tabbing to it, or tapping it)
+  gives the % to one decimal and how many points the LTP is above the low and below the high. It shows from 9:15 AM,
+  once there is a candle; while the high and low are still level it reads 50%.
 - Pointing at a line (or tabbing to it, or tapping it) shows its dates (e.g. the weeks' spans, when today's high and
   low were made) and its distance from the LTP in points and %.
 - A 52-week level that isn't drawn is listed under the chart with its distance. Before 9:15 AM there is no candle
