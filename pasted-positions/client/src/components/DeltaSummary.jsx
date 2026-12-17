@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { formatCell, roundTo, signClass } from '../lib/columns.js';
 import { OTM_EXPIRY_VALUE, expiryLabel } from '../lib/positions.js';
 import { breakevenText, joinAnd, zoneText } from '../lib/simulator.js';
@@ -171,6 +172,97 @@ function FirstLeg({ type, net }) {
   );
 }
 
+const DISTANCE_KEY = 'show-buy-sell-distance';
+
+function readShowDistance() {
+  try {
+    return localStorage.getItem(DISTANCE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Whether the CE / PE distance shows, in the header and the JPEG: on at first, then remembered in this browser.
+ * Returns [show, setShow].
+ */
+export function useShowDistance() {
+  const [show, setShow] = useState(readShowDistance);
+  function choose(next) {
+    setShow(next);
+    try {
+      localStorage.setItem(DISTANCE_KEY, String(next));
+    } catch {
+      // Not remembered; the box still works
+    }
+  }
+  return [show, choose];
+}
+
+/** The hover text of the CE / PE distance: which strikes it's between and which way round. */
+function distanceTitle(type, gap) {
+  const expiry = gap ? `the ${expiryLabel(gap.expiry)} expiry (the First CE / PE's)` : 'the nearest expiry with a SELL';
+  const [buy, sell] = type === 'CE' ? ['lowest BUY CE', 'lowest SELL CE'] : ['highest BUY PE', 'highest SELL PE'];
+  return [
+    `${type} distance = ${type === 'CE' ? `${sell} − ${buy}` : `${buy} − ${sell}`} strike, in ${expiry}, flips included.`,
+    `Negative when the BUY is further out than the SELL (${type === 'CE' ? 'above' : 'below'} it).`,
+    'It does not depend on the NIFTY LTP.',
+  ].join('\n');
+}
+
+/** One line of the CE / PE distance tile: the figure, then the BUY and SELL strikes it's between, or what's missing. */
+function DistanceLine({ type, gap }) {
+  const side = gap?.[type] ?? null;
+  let value = '—';
+  let sub = `no SELL ${type}`;
+  if (side?.sell !== null && side?.sell !== undefined) {
+    if (side.buy === null) sub = `no BUY ${type} · sell ${formatCell(side.sell, STRIKE)}`;
+    else {
+      value = formatCell(side.distance, STRIKE);
+      sub = `buy ${formatCell(side.buy, STRIKE)} → sell ${formatCell(side.sell, STRIKE)}`;
+    }
+  }
+  return (
+    <div>
+      <dt>{type} distance</dt>
+      <dd className="has-tip" title={distanceTitle(type, gap)}>
+        {value}
+        <span className="delta-sub">{sub}</span>
+      </dd>
+    </div>
+  );
+}
+
+/**
+ * CE / PE distance: the gap between the first BUY and the first SELL strike each way (net.distance, from
+ * buySellDistance), under a box that shows or hides it, here and in the JPEG. `show` / `onShow` are the box.
+ */
+function BuySellDistance({ net, show, onShow }) {
+  const gap = net.distance;
+  return (
+    <div className="distance-tile">
+      <dt>
+        <label className="booked-check distance-check">
+          <input type="checkbox" checked={show} onChange={(event) => onShow(event.target.checked)} />
+          CE / PE distance
+          {net.expiries > 1 && gap && ` (${expiryLabel(gap.expiry)})`}
+        </label>
+      </dt>
+      <dd>
+        {show ? (
+          <dl className="distance-list">
+            {['CE', 'PE'].map((type) => (
+              <DistanceLine key={type} type={type} gap={gap} />
+            ))}
+          </dl>
+        ) : (
+          <span className="delta-sub">tick to show it here and in the JPEG</span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /**
  * Max CE / PE OI: the strike with the most open interest of that side, rank 1 of the Top 3 OI card, with its OI in
  * lakhs. `oi` is the card's latest update (null until there is one). The expiry is named when it isn't the
@@ -238,8 +330,9 @@ function statusText({ status, message, source }, updatedAt) {
  * `withBooked` says the Total sheet's booked P&L is added to the expiry P&L, the breakeven and the max profit below /
  * above the LTP; each then has a "+ booked" tag.
  * `margin` comes from useMargin. `topOi` is the latest top open interest update (null until there is one).
+ * `showDistance` / `onShowDistance` are the box of the CE / PE distance (from useShowDistance).
  */
-export default function DeltaSummary({ net, live, updatedAt, margin, topOi = null }) {
+export default function DeltaSummary({ net, live, updatedAt, margin, topOi = null, showDistance, onShowDistance }) {
   const figure = (value) => (value === null ? '—' : formatCell(value, TWO_DECIMALS));
   const loading = margin.status === 'loading' || margin.status === 'idle';
   const stale = loading || margin.status === 'waiting';
@@ -250,7 +343,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
   const returnOnMargin = pnl !== null && final > 0 ? (pnl / final) * 100 : null;
   const breakeven = net.hasPrices && net.breakeven ? breakevenText(net.breakeven, net.spot) : null;
   // Three fixed rows of five, every tile always in its place ('—' when it has nothing to show):
-  // P&L and payoff / first strikes and top OI / margin, delta and positions
+  // P&L and payoff / first strikes, top OI and CE / PE distance / margin, delta and positions
   return (
     <section className="delta-summary" aria-label="Position P&L, margin and delta">
       <dl className="delta-figures delta-grid">
@@ -310,6 +403,7 @@ export default function DeltaSummary({ net, live, updatedAt, margin, topOi = nul
         {['CE', 'PE'].map((type) => (
           <MaxOi key={`oi-${type}`} type={type} oi={topOi} nearestExpiry={net.nearestExpiry} />
         ))}
+        <BuySellDistance net={net} show={showDistance} onShow={onShowDistance} />
         <div className="delta-row-start">
           <dt className="margin-label">
             Margin (NRML)

@@ -7,7 +7,7 @@ import { liveRequest, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settl
 import { useLoginReport } from '../lib/angelLogin.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
 import { emptyMoneyness, formatMoneyness, intrinsicValue, MONEYNESS_UNITS, moneynessRows } from '../lib/moneyness.js';
-import { firstSold, niftyRows } from '../lib/niftyNow.js';
+import { buySellDistance, firstSold, niftyRows } from '../lib/niftyNow.js';
 import { formatPoints, pointsRows } from '../lib/points.js';
 import { maxProfitAround, simulate, withBooked } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
@@ -16,7 +16,7 @@ import { useLotSizes } from '../lib/useLotSizes.js';
 import { useMargin } from '../lib/useMargin.js';
 import BookedPnl, { useAddBooked, useManualBooked } from './BookedPnl.jsx';
 import DecayedSells, { useDecayThreshold } from './DecayedSells.jsx';
-import DeltaSummary from './DeltaSummary.jsx';
+import DeltaSummary, { useShowDistance } from './DeltaSummary.jsx';
 import LotsTable, { LotsNote } from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
 import MoneynessTable, { MoneynessNote, useMoneynessUnit } from './MoneynessTable.jsx';
@@ -359,17 +359,21 @@ export default function DataTable({
     [simulation, niftyLtp],
   );
 
-  // SELL positions (flips included) with their live LTP, for the first CE / PE in the header and the JPEG
-  const sold = useMemo(
-    () =>
-      (positions ?? []).flatMap((position, i) =>
-        position && !deltas[i].buy
-          ? [{ expiry: position.expiry, strike: position.strike, type: position.type, ltp: deltas[i].ltp }]
-          : [],
-      ),
-    [positions, deltas],
-  );
+  // SELL and BUY positions (flips included) with their live LTP: the SELLs for the first CE / PE in the header and the
+  // JPEG, both for the CE / PE distance
+  const { sold, bought } = useMemo(() => {
+    const legs = { sold: [], bought: [] };
+    (positions ?? []).forEach((position, i) => {
+      if (!position) return;
+      const leg = { expiry: position.expiry, strike: position.strike, type: position.type, ltp: deltas[i].ltp };
+      legs[deltas[i].buy ? 'bought' : 'sold'].push(leg);
+    });
+    return legs;
+  }, [positions, deltas]);
   const first = useMemo(() => firstSold(sold, niftyLtp), [sold, niftyLtp]);
+  const distance = useMemo(() => buySellDistance(sold, bought), [sold, bought]);
+  // Whether the CE / PE distance shows, in the header and the JPEG (remembered in this browser)
+  const [showDistance, setShowDistance] = useShowDistance();
 
   // 1 SD / 2 SD of NIFTY to the nearest expiry from its ATM IV, and the probabilities on that expiry: its first SELL
   // CE / PE ending in the money, and a profit (between the breakevens)
@@ -411,6 +415,7 @@ export default function DataTable({
       breakeven: simulation?.breakeven ?? null,
       aroundLtp,
       first,
+      distance,
       spot: niftyLtp,
       nearestExpiry,
       expiries: expiries.length,
@@ -420,7 +425,7 @@ export default function DataTable({
       buys: entries.filter((entry) => entry.buy).length,
       sells: entries.filter((entry) => !entry.buy).length,
     };
-  }, [deltas, prices, expiry, addedBooked, simulation, aroundLtp, first, niftyLtp, nearestExpiry, expiries]);
+  }, [deltas, prices, expiry, addedBooked, simulation, aroundLtp, first, distance, niftyLtp, nearestExpiry, expiries]);
   // The oldest of the expiries' updates
   const updatedAt = expiries.map((expiry) => live.greeks[expiry]?.fetchedAt).filter(Boolean).sort()[0];
 
@@ -616,7 +621,10 @@ export default function DataTable({
       });
     }
     below.push({
-      rows: niftyRows(nifty, { sold }).map(([label, value]) => [{ text: label, bold: true }, { text: value }]),
+      rows: niftyRows(nifty, { sold, bought, distance: showDistance }).map(([label, value]) => [
+        { text: label, bold: true },
+        { text: value },
+      ]),
     });
     const layout = [[{ header, rows: body, footer }], below];
     // The decayed sells at the slider's %, on a line of their own (too wide to sit beside the summaries)
@@ -679,7 +687,17 @@ export default function DataTable({
         </div>
       </div>
 
-      {net && <DeltaSummary net={net} live={live} updatedAt={updatedAt} margin={margin} topOi={topOi} />}
+      {net && (
+        <DeltaSummary
+          net={net}
+          live={live}
+          updatedAt={updatedAt}
+          margin={margin}
+          topOi={topOi}
+          showDistance={showDistance}
+          onShowDistance={setShowDistance}
+        />
+      )}
       {net && booked && (
         <BookedPnl
           booked={booked}

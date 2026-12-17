@@ -64,6 +64,8 @@ npm start            # http://localhost:5050
   the breakeven's are. *OTM* / *ITM* says whether the option is out of or in the money (a CE is out of it above the
   LTP, a PE below). The option's LTP is left off until the live feed has it. The header shows the same (see
   [First CE / PE](#first-ce--pe)).
+  While the header's *CE / PE distance* box is ticked, **CE Distance** / **PE Distance** follow them:
+  `450 (BUY 25600 CE → SELL 26050 CE)`, or `— (no BUY CE)` (see [CE / PE distance](#ce--pe-distance)).
 
 ## Excel file by path
 
@@ -315,6 +317,22 @@ points and as a % of the LTP, whether it's out of or in the money, then the opti
   the sold positions do.
 - They show when at least one row is a SELL. With no SELL CE (or PE) the figure is *—*, *no SELL CE*. With more than
   one expiry in the sheet, the label names the expiry, e.g. *First CE (25 Nov)*.
+
+### CE / PE distance
+
+The fifth tile of the header's second row shows how far apart the first BUY and the first SELL strike are each way. "First"
+is as for [First CE / PE](#first-ce--pe): the lowest CE strike and the highest PE strike (flips included), in the
+nearest expiry that has a sold option.
+
+- **CE distance** = first SELL CE − first BUY CE, and **PE distance** = first BUY PE − first SELL PE. With NIFTY at
+  25,600, a CE bought at 25,600 and one sold at 26,050 are 450 apart; so are a PE bought at 25,600 and one sold at
+  25,150. Under the figure: `buy 25,600 → sell 26,050`.
+- It's negative when the BUY is further out than the SELL (a CE bought above the sold one, or a PE below it).
+- Only strikes count, so it doesn't move with NIFTY; it changes when the positions or their sides do.
+- With no SELL of that type the figure is *—*, *no SELL CE*; with a SELL but no BUY of that type in that expiry,
+  *—*, *no BUY CE · sell 26,050*. With more than one expiry in the sheet, the label names the expiry.
+- The box in its label shows or hides both figures, here and in the JPEG export (after *First CE At* / *First PE
+  At*). It is ticked at first and remembered in this browser.
 
 ### Max CE / PE OI
 

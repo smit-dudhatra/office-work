@@ -507,8 +507,9 @@ kbd {
 }
 
 /*
- * The position summary: a fixed grid of 3 rows x 5 columns (P&L and payoff / first strikes and top OI / margin, delta
- * and positions), so tiles never move between rows. On a narrow screen it scrolls sideways instead of wrapping.
+ * The position summary: a fixed grid of 3 rows x 5 columns (P&L and payoff / first strikes, top OI and CE / PE
+ * distance / margin, delta and positions), so tiles never move between rows. On a narrow screen it scrolls sideways
+ * instead of wrapping.
  */
 .delta-figures.delta-grid {
   display: grid;
@@ -518,9 +519,31 @@ kbd {
   overflow-x: auto;
 }
 
-/* The strikes row has 4 tiles: the margin starts the third row */
+/* The margin always starts the third row */
 .delta-grid .delta-row-start {
   grid-column-start: 1;
+}
+
+/* CE / PE distance: its box in the label row, as Manual booked P&L's, then the two figures stacked */
+.distance-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.distance-check input[type='checkbox'] {
+  margin: 0;
+}
+
+.delta-figures .distance-list {
+  display: grid;
+  gap: 6px;
+  margin: 2px 0 0;
+}
+
+.delta-figures .distance-list dd {
+  margin: 0;
+  font-size: 17px;
 }
 
 .delta-figures dt {
