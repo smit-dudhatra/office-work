@@ -1,0 +1,14 @@
+{
+  "name": "@charting/shared",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Types and pure helpers shared by backend-engine and frontend (wire protocol, bars, timeframes, NSE sessions)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\""
+  }
+}

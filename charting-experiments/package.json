@@ -1,0 +1,28 @@
+{
+  "name": "charting-experiments",
+  "private": true,
+  "type": "module",
+  "description": "Vela (LuxAlgo) charts on Indian market data: a TypeScript broker-proxy backend (Upstox, Angel One) and a React frontend",
+  "workspaces": [
+    "shared",
+    "backend-engine",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n backend,frontend -c blue,magenta \"npm run dev -w @charting/backend-engine\" \"npm run dev -w @charting/frontend\"",
+    "dev:demo": "concurrently -k -n backend,frontend -c blue,magenta \"npm run dev:demo -w @charting/backend-engine\" \"npm run dev -w @charting/frontend\"",
+    "build": "npm run build -w @charting/frontend",
+    "start": "npm run start -w @charting/backend-engine",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
