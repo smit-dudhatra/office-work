@@ -22,3 +22,6 @@ openpyxl
 
 # Timezone data for zoneinfo on Windows (demo.py)
 tzdata
+
+# Old-format .xls reader: NSE FII statistics files (fii-old-data.py)
+xlrd

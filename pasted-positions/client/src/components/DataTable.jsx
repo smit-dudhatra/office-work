@@ -5,10 +5,9 @@ import { decayCells, DECAY_COLUMNS, decayedSells, decayTotalCells, optionText } 
 import { fillStyle } from '../lib/fills.js';
 import { liveRequest, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
 import { useLoginReport } from '../lib/angelLogin.js';
+import { legPnl, legPnlFigure, legPnlRows } from '../lib/legPnl.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
-import { emptyMoneyness, formatMoneyness, intrinsicValue, MONEYNESS_UNITS, moneynessRows } from '../lib/moneyness.js';
 import { buySellDistance, firstSold, niftyRows } from '../lib/niftyNow.js';
-import { formatPoints, pointsRows } from '../lib/points.js';
 import { maxProfitAround, simulate, withBooked } from '../lib/simulator.js';
 import { tableSnapshot } from '../lib/snapshot.js';
 import { atmIv, probabilityTable, sdTable, standardDeviation } from '../lib/stdDev.js';
@@ -17,11 +16,10 @@ import { useMargin } from '../lib/useMargin.js';
 import BookedPnl, { useAddBooked, useManualBooked } from './BookedPnl.jsx';
 import DecayedSells, { useDecayThreshold } from './DecayedSells.jsx';
 import DeltaSummary, { useShowDistance } from './DeltaSummary.jsx';
+import LegPnlTable, { LegPnlNote } from './LegPnlTable.jsx';
 import LotsTable, { LotsNote } from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
-import MoneynessTable, { MoneynessNote, useMoneynessUnit } from './MoneynessTable.jsx';
 import PnlSimulator from './PnlSimulator.jsx';
-import PointsTable, { PointsNote } from './PointsTable.jsx';
 import StdDevTable from './StdDevTable.jsx';
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -255,56 +253,12 @@ export default function DataTable({
     [positions, prices, flipped, live.greeks, live.ltps, lotSizes],
   );
 
-  // Live LTP × lots by option type and side (flips included), for every position whatever the filter. Only with
-  // price columns, since the LTP is only fetched then.
-  const pointCounts = useMemo(() => {
-    if (!deltas || !prices) return null;
-    const counts = { CE: { sell: 0, buy: 0 }, PE: { sell: 0, buy: 0 }, missing: 0, pending: false };
-    positions.forEach((position, i) => {
-      if (!position) return;
-      const entry = deltas[i];
-      const lotSize = lotSizeOf(position, lotSizes);
-      if (entry.ltp === null || !lotSize) {
-        // Its price or the lot sizes are still loading, or Angel One has no price / lot size for it
-        const loading = (entry.ltp === null && !entry.priced) || (!lotSize && lotSizes === null);
-        if (loading) counts.pending = true;
-        else counts.missing += 1;
-        return;
-      }
-      counts[position.type][entry.buy ? 'buy' : 'sell'] += entry.ltp * (position.quantity / lotSize);
-    });
-    return counts;
-  }, [positions, deltas, prices, lotSizes]);
-
-  // Time value and intrinsic value (at the NIFTY LTP) by option type, BUY + and SELL − (flips included), × lots and
-  // × quantity, for every position whatever the filter. Only with price columns, since the LTP is only fetched then.
-  const moneyness = useMemo(() => {
-    if (!deltas || !prices) return null;
-    const sums = { lots: emptyMoneyness(), qty: emptyMoneyness() };
-    positions.forEach((position, i) => {
-      if (!position) return;
-      const entry = deltas[i];
-      const lotSize = lotSizeOf(position, lotSizes);
-      const sizes = { lots: lotSize ? position.quantity / lotSize : null, qty: position.quantity };
-      // Its price or NIFTY not in yet; Angel One having no price for it is a missing row instead
-      const waiting = (entry.ltp === null && !entry.priced) || niftyLtp === null;
-      const intrinsic = niftyLtp === null ? null : intrinsicValue(position, niftyLtp);
-      const sign = entry.buy ? 1 : -1;
-      for (const { key } of MONEYNESS_UNITS) {
-        const sum = sums[key];
-        const size = sizes[key];
-        if (entry.ltp === null || intrinsic === null || size === null) {
-          if (waiting || (size === null && lotSizes === null)) sum.pending = true;
-          else sum.missing += 1;
-          continue;
-        }
-        sum[position.type].intrinsic += sign * intrinsic * size;
-        sum[position.type].time += sign * (entry.ltp - intrinsic) * size;
-      }
-    });
-    return sums;
-  }, [positions, deltas, prices, lotSizes, niftyLtp]);
-  const [moneynessUnit, setMoneynessUnit] = useMoneynessUnit();
+  // Live P&L by option type and side (flips included), for every position whatever the filter. Only with price
+  // columns, since the LTP and P&L are only fetched then.
+  const pnlBySide = useMemo(
+    () => (deltas && prices ? legPnl(positions, deltas) : null),
+    [positions, deltas, prices],
+  );
 
   // SELL positions (flips included) whose live LTP is more than the slider's % below their sell price, every position
   // whatever the filter. Only with price columns (the LTP is only fetched then) and at least one SELL.
@@ -556,44 +510,22 @@ export default function DataTable({
         footer: line(total),
       });
     }
-    if (pointCounts) {
-      const [ce, pe, total] = pointsRows(pointCounts);
+    // The live P&L by CE / PE and side, signed and coloured as on screen (without the ⓘ)
+    if (pnlBySide) {
+      const [ce, pe, total] = legPnlRows(pnlBySide);
       const line = (row) => [
         { text: row.label, bold: true },
-        ...[row.sell, row.buy, row.total].map((value, k) => ({
-          text: formatPoints(pointCounts, value),
+        ...[row.buy, row.sell, row.total].map((value, k) => ({
+          ...legPnlFigure(pnlBySide, value),
           numeric: true,
           bold: k === 2,
         })),
       ];
       below.push({
-        header: ['Points', 'SELL', 'BUY', 'Total'].map((text, k) => ({ text, numeric: k > 0 })),
+        header: ['P&L', 'BUY', 'SELL', 'Total'].map((text, k) => ({ text, numeric: k > 0 })),
         rows: [line(ce), line(pe)],
         footer: line(total),
       });
-    }
-    // Both units, whichever the screen shows
-    if (moneyness) {
-      for (const { key } of MONEYNESS_UNITS) {
-        const sums = moneyness[key];
-        const [ce, pe, total] = moneynessRows(sums);
-        const line = (row) => [
-          { text: row.label, bold: true },
-          ...[row.time, row.intrinsic, row.total].map((value, k) => ({
-            text: formatMoneyness(sums, value),
-            numeric: true,
-            bold: k === 2,
-          })),
-        ];
-        below.push({
-          header: [`Moneyness (${key})`, 'Time Value', 'Intrinsic Value', 'Total'].map((text, k) => ({
-            text,
-            numeric: k > 0,
-          })),
-          rows: [line(ce), line(pe)],
-          footer: line(total),
-        });
-      }
     }
     // The standard deviation and the probabilities on the expiry, worked out at the time of the snapshot
     if (stdDev) {
@@ -712,16 +644,12 @@ export default function DataTable({
       )}
       {net && <MarginDetails margin={margin} />}
       {lotCounts && (
-        <section className="lots-summary" aria-label="Lots and points by side and option type">
+        <section className="lots-summary" aria-label="Lots and live P&L by side and option type">
           <LotsTable lots={lotCounts} />
-          {pointCounts && <PointsTable points={pointCounts} />}
-          {moneyness && (
-            <MoneynessTable sums={moneyness[moneynessUnit]} unit={moneynessUnit} onUnit={setMoneynessUnit} />
-          )}
+          {pnlBySide && <LegPnlTable sums={pnlBySide} />}
           {stdDev && <StdDevTable state={stdDev} />}
           <LotsNote lots={lotCounts} />
-          {pointCounts && <PointsNote points={pointCounts} />}
-          {moneyness && <MoneynessNote sums={moneyness[moneynessUnit]} unit={moneynessUnit} />}
+          {pnlBySide && <LegPnlNote sums={pnlBySide} />}
         </section>
       )}
       {decay && (

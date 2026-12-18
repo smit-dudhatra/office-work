@@ -1152,7 +1152,24 @@ kbd {
   white-space: nowrap;
 }
 
-/* Lots | Qty switch in the moneyness table's corner */
+/* Live P&L by CE / PE and side: the ⓘ after each amount (its tooltip comes later), and the Total row's amounts
+   kept in line with the amounts above them */
+.lots-table td.leg-pnl {
+  white-space: nowrap;
+}
+
+.lots-table .tip-icon {
+  margin-left: 5px;
+  vertical-align: -2px;
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
+.lots-table td.leg-pnl-total {
+  padding-right: calc(14px + 18px);
+}
+
+/* Segmented switch (chart lines, OI order) */
 .unit-toggle {
   display: inline-flex;
   margin-left: 8px;

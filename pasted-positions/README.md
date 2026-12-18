@@ -47,10 +47,10 @@ npm start            # http://localhost:5050
   Side, Delta and Live P&L columns and the # column are left out. A bold **Total** row at the bottom adds up only
   the **No. Lot** (`No. Lot`, `No. of Lots`, `Lots`) and **P&L** (`P&L`, `PnL`) columns, over every row, using the
   values as shown (live P&L where there is one). Below it come the lots summary (SELL / BUY × CE / PE, with
-  totals) and the points summary (LTP × lots, CE / PE × SELL / BUY, Total = SELL − BUY), the moneyness summary
-  (time value and intrinsic value by CE / PE, once × lots and once × quantity), the standard deviation (1 SD /
-  2 SD) and the probabilities on the expiry (see [Standard deviation](#standard-deviation-expected-move)), the same
-  figures as on screen, and beside them a NIFTY 50 table: the time of the snapshot, the time
+  totals), the live P&L summary (CE / PE × BUY / SELL, Total = BUY + SELL, + profit in green and - loss in red),
+  the standard deviation (1 SD / 2 SD) and the probabilities on the expiry (see
+  [Standard deviation](#standard-deviation-expected-move)), the same figures as on screen, and beside them a NIFTY 50
+  table: the time of the snapshot, the time
   left to 3:40 PM ("Market closed" after it and at weekends), the LTP with its change from the previous close
   (points and %), today's high and low with the time each was made, and today's range (high − low). Times are IST.
   The high and low, and when each was made, are of the session only, 9:15:00 AM to 3:40:00 PM (see
@@ -377,41 +377,25 @@ A small table under the header counts the lots of every position by side (SELL /
 - Lots = quantity ÷ lot size. The lot size is the sheet's **Lot Size** column, else the one Angel's instrument list
   gives for the expiry (the same goes for **Delta (lots)**). A row with neither is left out, and a note says how many.
 
-### Points by CE / PE and side
+### Live P&L by CE / PE and side
 
-Beside the lots table, a **Points** table adds up the live LTP × lots of every position by option type (CE / PE
-rows) and side (SELL / BUY columns): 2 lots at an LTP of 40.65 count as 81.30. **Total** = SELL − BUY for each row,
-and the Total row adds up CE and PE. It counts every position, whatever the filter.
+Beside the lots table, a **P&L** table adds up the live P&L of every position by option type (CE / PE rows) and side
+(BUY / SELL columns): the same P&L as the **Live P&L** column, (LTP − buy price) × quantity for a BUY and (sell
+price − LTP) × quantity for a SELL. **Total** = BUY + SELL for each row, and the Total row adds up CE and PE, so its
+last cell is the live P&L of all the rows. It counts every position, whatever the filter.
 
+- A profit is green with a **+**, a loss red with a **-** (0.00 has neither).
+- An **ⓘ** sits after each of the four CE / PE × BUY / SELL amounts. It does nothing yet: its tooltip is to come.
 - A row counts with the side it shows, so flipping its BUY / SELL moves it to the other column.
-- It uses the same live LTP as the price columns, so it moves on every tick, and like them it needs the **Buy Price**
-  and **Sell Price** columns (see [Live LTP and P&L](#live-ltp-and-pl)). Without them the table isn't shown.
-- Lots = quantity ÷ lot size, the same as in the lots table.
-- It shows *…* until every row has its first price and the lot sizes have loaded. A row Angel One has no price for, or
-  with no lot size, is left out, and a note says how many.
-- The JPEG export has it too, between the lots table and the NIFTY 50 table.
-
-### Moneyness (time value and intrinsic value)
-
-Beside the points table, a **Moneyness** table splits the live LTP of every position into intrinsic value and time
-value, by option type (CE / PE rows), and adds them up. It counts every position, whatever the filter.
-
-- **Intrinsic Value** is what the option is in the money by at the NIFTY 50 LTP: CE = NIFTY − strike, PE = strike −
-  NIFTY, 0 when it is out of the money. **Time Value** = LTP − intrinsic value. **Total** = time value + intrinsic
-  value (the LTP), and the Total row adds up CE and PE.
-- A **BUY** counts as +, a **SELL** as −, with the side the row shows (flips included). With 25,950 PE sold, LTP 89.60
-  and NIFTY at 25,893.40, intrinsic = 56.60 and time value = 33.00, so 2 lots count as −113.20 and −66.00.
-- The **Lots | Qty** switch in its corner multiplies the values by the number of lots (quantity ÷ lot size, as in the
-  lots table) or by the quantity. The choice is remembered in this browser.
-- It moves with every option and NIFTY tick, and shows *…* until every row has its first price, NIFTY has its LTP
-  and (for Lots) the lot sizes have loaded. A row Angel One has no price for (or, for Lots, with no lot size) is left
-  out, and a note says how many. Like the points table, it needs the Buy Price and Sell Price columns.
-- The JPEG export has both, *Moneyness (lots)* and *Moneyness (qty)*, after the points table, whichever the switch
-  shows.
+- It moves on every tick, and like the Live P&L column it needs the **Buy Price** and **Sell Price** columns (see
+  [Live LTP and P&L](#live-ltp-and-pl)). Without them the table isn't shown.
+- It shows *…* until every row has its first price. A row with no price from Angel One, or no entry price in the
+  sheet, is left out, and a note says how many.
+- The JPEG export has it too, between the lots table and the standard deviation, signed and coloured as on screen.
 
 ### Standard deviation (expected move)
 
-Beside the moneyness table, a **Std Deviation** table gives the move the option market expects in NIFTY 50 by the
+Beside the P&L table, a **Std Deviation** table gives the move the option market expects in NIFTY 50 by the
 nearest expiry in the sheet (the one the expiry P&L settles), and a second table the probabilities on that expiry for
 the positions.
 
@@ -440,11 +424,11 @@ the positions.
   either side, CE and PE, of the nearest expiry. They move with NIFTY once it is more than 50 points from the middle
   one, so NIFTY hovering between two strikes doesn't resubscribe on every tick. On the Angel One fallback the IVs come
   from its greeks poll, which has every strike.
-- The JPEG export has both tables after the moneyness ones, worked out at the time of the snapshot.
+- The JPEG export has both tables after the P&L one, worked out at the time of the snapshot.
 
 ### Decayed sells
 
-Below the lots, points and moneyness tables, a **Decayed sells** card lists every SELL position (flips included)
+Below the lots and P&L tables, a **Decayed sells** card lists every SELL position (flips included)
 whose live LTP has fallen more than the slider's % below its sell price. It counts every position, whatever the
 filter, and shows only when the sheet has the Buy Price and Sell Price columns and at least one SELL.
 
@@ -456,7 +440,7 @@ filter, and shows only when the sheet has the Buy Price and Sell Price columns a
   row number (**#**) it has in the pasted table, its **Expiry**, **Strike** and **Type**, then:
   **Lots** (quantity ÷ lot size), **Sell Price**, **LTP**, **Decay %**, **P&L** made so far ((Sell Price − LTP) ×
   quantity), **Premium Left** (LTP × quantity: what is still to make, or the cost to buy it back now) and **Points
-  Left** (LTP × lots, as in the points table).
+  Left** (LTP × lots).
 - The **Total** row adds up the lots, P&L, premium left and points left. Its Decay % is the P&L ÷ the premium the
   rows were sold for (Sell Price × quantity), so a big position counts for more than a small one.
 - It moves with every option tick. The totals show *…* while a SELL row is still waiting for its first price (or
