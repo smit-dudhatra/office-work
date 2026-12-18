@@ -1,0 +1,26 @@
+{
+  "name": "@charting/backend-engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Broker proxy for the Vela charts: candle history over REST and live bars over WebSocket, from Upstox and Angel One",
+  "scripts": {
+    "dev": "node --watch src/index.ts",
+    "dev:demo": "node --watch src/index.ts --brokers=demo",
+    "start": "node src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@charting/shared": "*",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.10",
+    "pino-pretty": "^13.2.0",
+    "protobufjs": "^8.8.1",
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
+  }
+}

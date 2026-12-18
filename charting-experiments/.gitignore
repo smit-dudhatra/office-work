@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+# Broker instrument masters and other downloaded data (backend-engine/.cache)
+.cache/
+*.log
