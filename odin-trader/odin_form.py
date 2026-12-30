@@ -1,0 +1,215 @@
+"""Fill ODIN's open order form and read it back. IT CANNOT SUBMIT: there is no code here that does.
+
+First open the form in ODIN yourself: select the contract in the market watch and press F1 or F2.
+Then, from a terminal opened with "Run as administrator" (ODIN runs as administrator too):
+
+  python D:\\office-work\\odin-trader\\odin_form.py BUY NIFTY 05JAN2027 26400 CE 65 1.00
+
+The contract, side, client and order settings must already be right in the form, otherwise nothing
+is changed. Only the quantity and price boxes are typed into, one digit at a time, and the digits
+go to those two boxes directly, so they cannot end up in another window. Then the whole form is
+read back and compared. Close the form with Esc, or press Enter yourself to place a real order.
+
+Add --read to only read and compare. That needs no administrator rights.
+
+The expected client code is kept in data/odin.json, which is not in git: {"client": "..."}
+"""
+import ctypes
+import json
+import sys
+import time
+from ctypes import wintypes
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+SETTINGS = Path(__file__).resolve().parent / 'data' / 'odin.json'
+PROCESS = 'odin95_64.exe'
+FORM_TITLE = 'Derivatives Order Entry'
+# Control IDs in ODIN Client 10.0.5.0. If an update changes them, the form is simply not found.
+FIELDS = {
+    'side': 3005, 'exchange': 18532, 'book': 18275, 'instrument': 18277, 'symbol': 18278,
+    'expiry': 18257, 'strike': 18256, 'option': 18259, 'quantity': 18260, 'price': 18261,
+    'account type': 18273, 'client': 18267, 'product': 18334, 'validity': 18147,
+    'trigger price': 18271,
+}
+NUMBERS = ('strike', 'quantity', 'price')
+TYPED = ('quantity', 'price')  # the only fields this program may change
+INDEX_NAMES = ('NIFTY', 'BANKNIFTY')
+
+WM_GETTEXT, WM_CHAR, EM_SETSEL = 0x000D, 0x0102, 0x00B1
+SMTO_ABORTIFHUNG, TIMEOUT_MS = 0x0002, 1000
+user32, kernel32 = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')
+EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.SendMessageTimeoutW.argtypes = [
+    wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_void_p, wintypes.UINT, wintypes.UINT,
+    ctypes.POINTER(ctypes.c_size_t)]
+user32.GetParent.restype = wintypes.HWND
+user32.GetParent.argtypes = [wintypes.HWND]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.QueryFullProcessImageNameW.argtypes = [
+    wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+
+
+class FormError(Exception):
+    """Something is not exactly as expected. The caller must stop, never guess or retry."""
+
+
+def _message(handle, message, wparam, lparam):
+    result = ctypes.c_size_t()
+    if not user32.SendMessageTimeoutW(handle, message, wparam, lparam, SMTO_ABORTIFHUNG,
+                                      TIMEOUT_MS, ctypes.byref(result)):
+        raise FormError('ODIN did not accept or answer a message. Is this terminal running as '
+                        'administrator?')
+    return result.value
+
+
+def _text(handle):
+    buffer = ctypes.create_unicode_buffer(256)
+    _message(handle, WM_GETTEXT, 256, ctypes.cast(buffer, ctypes.c_void_p))
+    return buffer.value.strip()
+
+
+def _process_name(handle):
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(handle, ctypes.byref(pid))
+    process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return ''
+    try:
+        path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+        return Path(path.value).name.lower()
+    finally:
+        kernel32.CloseHandle(process)
+
+
+def _windows(enumerate_with, keep):
+    found = []
+
+    def visit(handle, _):
+        if keep(handle):
+            found.append(handle)
+        return True
+
+    enumerate_with(EnumProc(visit))
+    return found
+
+
+class OrderForm:
+    """The one visible order form in ODIN."""
+
+    def __init__(self, process=PROCESS):
+        mains = _windows(lambda visit: user32.EnumWindows(visit, 0),
+                         lambda h: user32.IsWindowVisible(h) and _process_name(h) == process)
+        if not mains:
+            raise FormError('ODIN is not open.')
+        submit_ids = {}
+        for main in mains:
+            for handle in _windows(lambda visit: user32.EnumChildWindows(main, visit, 0),
+                                   user32.IsWindowVisible):
+                parent = user32.GetParent(handle)
+                submit_ids.setdefault(parent, {})[user32.GetDlgCtrlID(handle)] = handle
+        forms = [controls for controls in submit_ids.values()
+                 if set(FIELDS.values()) <= set(controls)]
+        if len(forms) != 1:
+            raise FormError('Open exactly one order form in ODIN first (F1 or F2 on the contract). '
+                            f'Forms found: {len(forms)}.')
+        self._handles = {name: forms[0][number] for name, number in FIELDS.items()}
+        window = user32.GetParent(self._handles['price'])
+        titles = []
+        while window:
+            titles.append(_text(window))
+            window = user32.GetParent(window)
+        if not any(title.startswith(FORM_TITLE) for title in titles):
+            raise FormError(f'This is not the "{FORM_TITLE}" form.')
+
+    def read(self):
+        return {name: _text(handle) for name, handle in self._handles.items()}
+
+    def type_number(self, name, text):
+        """Replace the contents of the quantity or price box, digit by digit."""
+        if name not in TYPED or not text or set(text) - set('0123456789.'):
+            raise FormError(f'Refusing to type {text!r} into {name}')
+        handle = self._handles[name]
+        if not user32.IsWindowEnabled(handle):
+            raise FormError(f'The {name} box is disabled.')
+        _message(handle, EM_SETSEL, 0, -1)
+        for character in text:
+            _message(handle, WM_CHAR, ord(character), 1)
+
+
+def expected_form(side, symbol, expiry, strike, option, quantity, price, client):
+    if symbol not in INDEX_NAMES:
+        raise FormError(f'Only {" and ".join(INDEX_NAMES)} options are supported so far.')
+    return {
+        'side': side, 'exchange': 'NSE', 'book': 'RL', 'instrument': 'OPTIDX', 'symbol': symbol,
+        'expiry': expiry, 'strike': strike, 'option': option, 'quantity': quantity, 'price': price,
+        'account type': 'CLI', 'client': client, 'product': 'CarryForward', 'validity': 'DAY',
+        'trigger price': '',
+    }
+
+
+def differences(actual, expected, skip=()):
+    """Every field that is not exactly as expected, as readable text."""
+    wrong = []
+    for name, want in expected.items():
+        have = actual[name]
+        if name in NUMBERS:
+            try:
+                same = Decimal(have.replace(',', '')) == Decimal(want)
+            except InvalidOperation:
+                same = False
+        else:
+            same = have.upper() == want.upper()
+        if name not in skip and not same:
+            wrong.append(f'{name}: form shows {have or "nothing"!r}, expected {want or "nothing"!r}')
+    return wrong
+
+
+def fill(form, expected):
+    """Type quantity and price, then compare the whole form. Raises FormError on any difference."""
+    wrong = differences(form.read(), expected, skip=TYPED)
+    if wrong:
+        raise FormError('Nothing was changed. The open form is not for this order:\n  '
+                        + '\n  '.join(wrong))
+    for name in TYPED:
+        if differences(form.read(), {name: expected[name]}):
+            form.type_number(name, expected[name])
+    wrong = differences(form.read(), expected)
+    if wrong:
+        raise FormError('The form is WRONG after typing. Close it with Esc:\n  '
+                        + '\n  '.join(wrong))
+
+
+def main(arguments):
+    read_only = '--read' in arguments
+    values = [value.upper() for value in arguments if value != '--read']
+    if len(values) != 7 or values[0] not in ('BUY', 'SELL') or values[4] not in ('CE', 'PE'):
+        print(__doc__)
+        return 2
+    if not read_only and not ctypes.windll.shell32.IsUserAnAdmin():
+        print('Open a terminal with "Run as administrator" first. Nothing was changed.')
+        return 1
+    try:
+        if not SETTINGS.exists():
+            raise FormError(f'Create {SETTINGS} with your client code: {{"client": "..."}}')
+        client = json.loads(SETTINGS.read_text(encoding='utf-8'))['client']
+        expected = expected_form(*values, client)
+        started = time.perf_counter()
+        form = OrderForm()
+        if read_only:
+            wrong = differences(form.read(), expected)
+            print('The form matches.' if not wrong else 'Differences:\n  ' + '\n  '.join(wrong))
+            return 1 if wrong else 0
+        fill(form, expected)
+    except FormError as error:
+        print(f'STOPPED. {error}')
+        return 1
+    print(f'The form is filled in and every field matches ({time.perf_counter() - started:.2f} s).')
+    print('NOT SUBMITTED. Press Esc in ODIN to close it. Enter in ODIN places a REAL order.')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

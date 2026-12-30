@@ -1,7 +1,8 @@
 # Third-party packages used by the Python scripts in this folder.
 # Install all:  python -m pip install -r requirements.txt
 
-# Angel One SmartAPI (angel_nifty_oi.py, high-low-break-alert.py, nifty-range-finder.py)
+# Angel One SmartAPI (angel_nifty_oi.py, high-low-break-alert.py, nifty-range-finder.py,
+# odin-trader/prices.py)
 smartapi-python
 pyotp
 logzero

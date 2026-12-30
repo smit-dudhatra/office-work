@@ -8,3 +8,6 @@ nifty_expiry_*
 /OpenAPIScripMaster.json
 /.OpenAPIScripMaster.json.part
 */target
+/odin-trader/data
+/odin-trader/logs
+/odin-trader/__pycache__
