@@ -1,5 +1,5 @@
 // The live P&L summary (the Live P&L of the positions by option type and side), shared by the table on screen and
-// the JPEG export.
+// the JPEG export. Its rows and figures are the expiry P&L summary's too (expiryPnl.js).
 
 import { formatCell, roundTo, signClass } from './columns.js';
 
@@ -24,13 +24,17 @@ export function legPnl(positions, entries) {
 }
 
 /**
- * A P&L figure as shown, { text, sign }: to the paise with + for a profit and - for a loss, and 'pos' / 'neg' for its
- * colour ('' at 0.00); '…' while live prices are still coming in.
+ * A P&L as shown, { text, sign }: to the paise with + for a profit and - for a loss, and 'pos' / 'neg' for its colour
+ * ('' at 0.00).
  */
-export function legPnlFigure(sums, value) {
-  if (sums.pending) return { text: '…', sign: '' };
+export function pnlFigure(value) {
   const rounded = roundTo(value, PNL_FORMAT.decimals);
   return { text: `${rounded > 0 ? '+' : ''}${formatCell(rounded, PNL_FORMAT)}`, sign: signClass(rounded) };
+}
+
+/** A P&L of `sums` as pnlFigure() gives it; '…' while live prices are still coming in. */
+export function legPnlFigure(sums, value) {
+  return sums.pending ? { text: '…', sign: '' } : pnlFigure(value);
 }
 
 /**

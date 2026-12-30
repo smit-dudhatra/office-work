@@ -123,6 +123,18 @@ export function expiryValue(position, spot) {
 }
 
 /**
+ * P&L of one position if NIFTY settled at `spot` on `nearestExpiry`, { pnl, waiting }: at its expiry value when it is
+ * of that expiry, else its live P&L (it would still be trading). `entry` is { buy, pnl, priced }. `pnl` is null with
+ * no entry price or, for a later expiry, no live price; `waiting` is true when that price may still come.
+ */
+export function settledValue(position, entry, nearestExpiry, spot) {
+  if (position.expiry === nearestExpiry) {
+    return { pnl: pnlAt(position, entry.buy, expiryValue(position, spot)), waiting: false };
+  }
+  return { pnl: entry.pnl, waiting: entry.pnl === null && !entry.priced };
+}
+
+/**
  * P&L of the positions if NIFTY settled at `spot` on `nearestExpiry`: its options at their expiry value, later
  * expiries at their live P&L (they would still be trading). `entries` runs alongside `positions`, each
  * { buy, pnl, priced } or null; `buy` is the side the row shows (flips included). Returns { pnl, missing }: a row
@@ -134,11 +146,9 @@ export function settledPnl(positions, entries, nearestExpiry, spot) {
   let missing = 0;
   entries.forEach((entry, i) => {
     if (!entry) return;
-    const position = positions[i];
-    const settles = position.expiry === nearestExpiry;
-    const value = settles ? pnlAt(position, entry.buy, expiryValue(position, spot)) : entry.pnl;
+    const { pnl: value, waiting } = settledValue(positions[i], entry, nearestExpiry, spot);
     if (value !== null) pnl = (pnl ?? 0) + value;
-    else if (settles || entry.priced) missing += 1;
+    else if (!waiting) missing += 1;
   });
   return { pnl, missing };
 }
