@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { bookedPnl, parseAmount } from '../lib/booked.js';
 import { downloadFile, formatCell, isSignColored, isSummable, roundTo, signClass, toCsv } from '../lib/columns.js';
 import { decayCells, DECAY_COLUMNS, decayedSells, decayTotalCells, optionText } from '../lib/decay.js';
+import { expiryPnl } from '../lib/expiryPnl.js';
 import { fillStyle } from '../lib/fills.js';
 import { liveRequest, LOTS_COLUMN_RE, PNL_COLUMN_RE, pnlAt, readPositions, settledPnl } from '../lib/positions.js';
 import { useLoginReport } from '../lib/angelLogin.js';
-import { legPnl, legPnlFigure, legPnlRows } from '../lib/legPnl.js';
+import { legPnl, legPnlFigure, legPnlRows, pnlFigure } from '../lib/legPnl.js';
 import { formatLots, lotsRows } from '../lib/lots.js';
 import { buySellDistance, firstSold, niftyRows } from '../lib/niftyNow.js';
 import { maxProfitAround, simulate, withBooked } from '../lib/simulator.js';
@@ -16,6 +17,7 @@ import { useMargin } from '../lib/useMargin.js';
 import BookedPnl, { useAddBooked, useManualBooked } from './BookedPnl.jsx';
 import DecayedSells, { useDecayThreshold } from './DecayedSells.jsx';
 import DeltaSummary, { useShowDistance } from './DeltaSummary.jsx';
+import ExpiryPnlTable, { expiryBasis, ExpiryPnlNote, useExpiryPnlUnit } from './ExpiryPnlTable.jsx';
 import LegPnlTable, { LegPnlNote } from './LegPnlTable.jsx';
 import LotsTable, { LotsNote } from './LotsTable.jsx';
 import MarginDetails from './MarginDetails.jsx';
@@ -260,6 +262,24 @@ export default function DataTable({
     [positions, deltas, prices],
   );
 
+  // The same if NIFTY closes at its LTP on the nearest expiry, in points or rupees (remembered in this browser)
+  const [expiryUnit, setExpiryUnit] = useExpiryPnlUnit();
+  const expiryBySide = useMemo(
+    () =>
+      deltas && prices
+        ? expiryPnl(
+            positions,
+            deltas,
+            nearestExpiry,
+            niftyLtp,
+            expiryUnit,
+            (p) => lotSizeOf(p, lotSizes),
+            lotSizes === null,
+          )
+        : null,
+    [positions, deltas, prices, nearestExpiry, niftyLtp, expiryUnit, lotSizes],
+  );
+
   // SELL positions (flips included) whose live LTP is more than the slider's % below their sell price, every position
   // whatever the filter. Only with price columns (the LTP is only fetched then) and at least one SELL.
   const [decayThreshold, setDecayThreshold] = useDecayThreshold();
@@ -289,6 +309,9 @@ export default function DataTable({
   // profit below / above the LTP and the breakevens. null when not added, or there's no amount to add.
   const [addBooked, setAddBooked] = useAddBooked();
   const addedBooked = addBooked ? (booked?.amount ?? null) : null;
+  // Under the expiry P&L table's Total too, so its Net is the header's figure. In rupees only: it has no lots to turn
+  // it into points
+  const expiryTableBooked = expiryUnit === 'qty' ? addedBooked : null;
 
   // P&L if NIFTY expired at its LTP now: the nearest expiry's options at their expiry value, later ones at their
   // live LTP, plus the booked P&L when added. { pnl, missing }: rows with no entry price (or, for a later expiry, no
@@ -510,22 +533,43 @@ export default function DataTable({
         footer: line(total),
       });
     }
-    // The live P&L by CE / PE and side, signed and coloured as on screen (without the ⓘ)
-    if (pnlBySide) {
-      const [ce, pe, total] = legPnlRows(pnlBySide);
+    // The live P&L by CE / PE and side, then the expiry P&L in the unit it shows, signed and coloured as on screen
+    // (without the ⓘ), with the booked P&L and Net under the Total when they're there on screen
+    const pushPnl = (heading, sums, added = null) => {
+      const [ce, pe, total] = legPnlRows(sums);
       const line = (row) => [
         { text: row.label, bold: true },
         ...[row.buy, row.sell, row.total].map((value, k) => ({
-          ...legPnlFigure(pnlBySide, value),
+          ...legPnlFigure(sums, value),
           numeric: true,
           bold: k === 2,
         })),
       ];
+      const totalOnly = (label, figure) => [
+        { text: label, bold: true },
+        { text: '' },
+        { text: '' },
+        { ...figure, numeric: true, bold: true },
+      ];
       below.push({
-        header: ['P&L', 'BUY', 'SELL', 'Total'].map((text, k) => ({ text, numeric: k > 0 })),
-        rows: [line(ce), line(pe)],
-        footer: line(total),
+        header: [heading, 'BUY', 'SELL', 'Total'].map((text, k) => ({ text, numeric: k > 0 })),
+        ...(added === null
+          ? { rows: [line(ce), line(pe)], footer: line(total) }
+          : {
+              rows: [
+                line(ce),
+                line(pe),
+                line(total).map((cell) => ({ ...cell, bold: true })),
+                totalOnly('+ Booked', pnlFigure(added)),
+              ],
+              footer: totalOnly('Net', legPnlFigure(sums, total.total + added)),
+            }),
       });
+    };
+    if (pnlBySide) pushPnl('P&L', pnlBySide);
+    if (expiryBySide) {
+      const unit = expiryUnit === 'points' ? ' (points)' : '';
+      pushPnl(`Expiry P&L${unit}\n${expiryBasis(nearestExpiry, niftyLtp)}`, expiryBySide, expiryTableBooked);
     }
     // The standard deviation and the probabilities on the expiry, worked out at the time of the snapshot
     if (stdDev) {
@@ -644,12 +688,26 @@ export default function DataTable({
       )}
       {net && <MarginDetails margin={margin} />}
       {lotCounts && (
-        <section className="lots-summary" aria-label="Lots and live P&L by side and option type">
+        <section className="lots-summary" aria-label="Lots, live P&L and expiry P&L by side and option type">
           <LotsTable lots={lotCounts} />
           {pnlBySide && <LegPnlTable sums={pnlBySide} />}
+          {expiryBySide && (
+            <ExpiryPnlTable
+              sums={expiryBySide}
+              unit={expiryUnit}
+              onUnit={setExpiryUnit}
+              expiry={nearestExpiry}
+              spot={niftyLtp}
+              laterExpiries={expiries.length > 1}
+              booked={expiryTableBooked}
+            />
+          )}
           {stdDev && <StdDevTable state={stdDev} />}
           <LotsNote lots={lotCounts} />
           {pnlBySide && <LegPnlNote sums={pnlBySide} />}
+          {expiryBySide && (
+            <ExpiryPnlNote sums={expiryBySide} unit={expiryUnit} laterExpiries={expiries.length > 1} />
+          )}
         </section>
       )}
       {decay && (

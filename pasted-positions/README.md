@@ -48,6 +48,7 @@ npm start            # http://localhost:5050
   the **No. Lot** (`No. Lot`, `No. of Lots`, `Lots`) and **P&L** (`P&L`, `PnL`) columns, over every row, using the
   values as shown (live P&L where there is one). Below it come the lots summary (SELL / BUY × CE / PE, with
   totals), the live P&L summary (CE / PE × BUY / SELL, Total = BUY + SELL, + profit in green and - loss in red),
+  the expiry P&L summary (the same table if NIFTY closes at its LTP, in points or rupees as its switch is set),
   the standard deviation (1 SD / 2 SD) and the probabilities on the expiry (see
   [Standard deviation](#standard-deviation-expected-move)), the same figures as on screen, and beside them a NIFTY 50
   table: the time of the snapshot, the time
@@ -228,7 +229,8 @@ With −7,500 booked, a short 25000 straddle sold at 100 × 75 has its breakeven
 - **Dropped workbook**: its Total sheet is used as it was dropped. Pasted cells have no Total sheet: type the amount
   with Manual.
 - Net P&L shows once both figures are known, and needs the Buy Price and Sell Price columns, as Live P&L does.
-  Neither is in the CSV or JPEG export.
+  Neither is in the CSV or JPEG export, except the booked P&L under the
+  [expiry P&L table](#expiry-pl-by-ce--pe-and-side)'s Total in the JPEG while it's added there.
 
 ### P&L simulator
 
@@ -391,11 +393,31 @@ last cell is the live P&L of all the rows. It counts every position, whatever th
   [Live LTP and P&L](#live-ltp-and-pl)). Without them the table isn't shown.
 - It shows *…* until every row has its first price. A row with no price from Angel One, or no entry price in the
   sheet, is left out, and a note says how many.
-- The JPEG export has it too, between the lots table and the standard deviation, signed and coloured as on screen.
+- The JPEG export has it too, between the lots table and the expiry P&L one, signed and coloured as on screen.
+
+### Expiry P&L by CE / PE and side
+
+Beside the P&L table, an **Expiry P&L** table of the same shape gives what every position makes if NIFTY 50 closes at
+its LTP on the expiry day. The line under its name says which close, e.g. *08 Dec close @ 25,595.15*; it moves with
+every NIFTY tick.
+
+- Each row is settled as the header's [Expiry P&L](#expiry-pl) is: the nearest expiry's options at what they are in the
+  money (₹1.00 out of it), later expiries at their live LTP, with the side each row shows (flips included).
+- The **Points | Qty** switch in its corner changes this table only, and the choice is remembered in this browser.
+  **Qty** is rupees: P&L per unit × quantity. **Points** is P&L per unit × lots (quantity ÷ lot size, as in the lots
+  table). A CE sold at 51 that ends out of the money makes 50 a unit: with 2 lots of 65, +6,500.00 or +100.00 points.
+- In Qty, its last cell is always the header's Expiry P&L. With *Add booked P&L to …* ticked (and an amount to add),
+  two rows come under the Total: **+ Booked**, the [booked P&L](#booked-pl-total-sheet) (one amount, with no CE / PE or
+  side), and **Net** = Total + booked, which is the header's figure. In Points they're left out, as the booked P&L is in
+  rupees with no lots to turn it into points.
+- It needs the **Buy Price** and **Sell Price** columns, and shows *…* until NIFTY has its LTP (and, for later expiries,
+  their first prices and, in points, the lot sizes). A row with no entry price, no live price for a later expiry or,
+  in points, no lot size is left out, and a note says how many.
+- The JPEG export has it after the P&L table, in the unit the switch shows, with + Booked and Net when they show.
 
 ### Standard deviation (expected move)
 
-Beside the P&L table, a **Std Deviation** table gives the move the option market expects in NIFTY 50 by the
+Beside the expiry P&L table, a **Std Deviation** table gives the move the option market expects in NIFTY 50 by the
 nearest expiry in the sheet (the one the expiry P&L settles), and a second table the probabilities on that expiry for
 the positions.
 
@@ -424,7 +446,7 @@ the positions.
   either side, CE and PE, of the nearest expiry. They move with NIFTY once it is more than 50 points from the middle
   one, so NIFTY hovering between two strikes doesn't resubscribe on every tick. On the Angel One fallback the IVs come
   from its greeks poll, which has every strike.
-- The JPEG export has both tables after the P&L one, worked out at the time of the snapshot.
+- The JPEG export has both tables after the expiry P&L one, worked out at the time of the snapshot.
 
 ### Decayed sells
 

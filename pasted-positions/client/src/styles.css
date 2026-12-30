@@ -1138,7 +1138,8 @@ kbd {
   cursor: default;
 }
 
-/* Standard deviation: the IV and time left under the table's name, and NIFTY levels as text */
+/* Standard deviation: the IV and time left under the table's name (the expiry P&L has its close there), and NIFTY
+   levels as text */
 .sd-basis {
   display: block;
   margin-top: 1px;
@@ -1169,7 +1170,13 @@ kbd {
   padding-right: calc(14px + 18px);
 }
 
-/* Segmented switch (chart lines, OI order) */
+/* The booked P&L between the expiry P&L's Total and Net: lighter than the two sums */
+.lots-table .leg-pnl-booked > th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+/* Segmented switch (chart lines, OI order, expiry P&L unit) */
 .unit-toggle {
   display: inline-flex;
   margin-left: 8px;
