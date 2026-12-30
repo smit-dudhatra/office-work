@@ -1,0 +1,25 @@
+Use README.md
+ for permanent, public-facing onboarding—setup instructions, environment variables, API endpoints, and contribution guidelines that any human joining the project needs.
+
+ Use MEMORY.md to 
+ keep track of personal workflow habits, recurring debugging lessons, or specific environment quirks so your AI assistant doesn't repeat past mistakes across sessions. 
+ 
+ (Note: Shared, team-wide AI rules usually belong in CLAUDE.md or AGENTS.md rather than MEMORY.md.)
+
+Both CLAUDE.md and AGENTS.md are Markdown instruction files placed in a codebase to give AI coding agents persistent context—such as build commands, coding standards, and project architecture—without having to repeat them in every prompt.
+
+The core difference lies in tool compatibility and advanced features: AGENTS.md is a cross-platform open standard read by multiple tools, while CLAUDE.md is tailored specifically to Anthropic's Claude Code
+
+CLAUDE.md
+
+Claude-specific workflows (e.g., subagent preferences, compaction rules, permission hints).
+Supports @path/to/file imports, local overrides (CLAUDE.local.md), and path-scoped .claude/rules/ files
+Can be auto-generated and bootstrapped using the /init command in Claude Code.
+
+AGENTS.md
+
+Universal project rules (e.g., build/test commands, formatting, directory structure, and hard constraints).
+Plain Markdown without native @import syntax; relies on directory nesting (closest file to the edited code wins).
+Usually created manually or generated via external scripts/workflows.
+
+
