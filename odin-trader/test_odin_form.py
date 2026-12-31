@@ -5,6 +5,7 @@ The fake form is made of the same kinds of Windows boxes, with the same IDs, on 
 desktop, so nothing appears on the screen.
 """
 import ctypes
+import os
 import sys
 import threading
 import unittest
@@ -38,7 +39,7 @@ def on_hidden_desktop(test):
         failures = []
 
         def body():
-            desktop = user32.CreateDesktopW('odin_form_test', None, None, 0, 0x10000000, None)
+            desktop = user32.CreateDesktopW(f'odin_form_test_{os.getpid()}', None, None, 0, 0x10000000, None)
             try:
                 if not desktop or not user32.SetThreadDesktop(desktop):
                     raise RuntimeError('No hidden desktop')

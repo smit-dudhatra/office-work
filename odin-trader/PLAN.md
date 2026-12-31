@@ -10,7 +10,8 @@ person would.
 
 Status (2026-12-30): **phase 2a is built** and runs in practice mode only, with fake money. Nothing
 touches ODIN until you say so. **Phase 4 has started:** `odin_form.py` can fill in ODIN's open order
-form and read it back, but cannot submit it. It has only been tested on a fake form so far.
+form and read it back, but cannot submit it. `odin_timing.py` measures how fast that form takes a new
+strike, and cannot submit either. Both have only been tested on a fake form so far.
 To start the practice app: `python D:\office-work\odin-trader\app.py`
 
 ---
@@ -22,6 +23,8 @@ To start the practice app: `python D:\office-work\odin-trader\app.py`
 | Account       | Your own account only              | One client code. The bot refuses to trade if a different one is showing. |
 | Route         | Key presses into ODIN, no API      | No API key needed. The API stays a later option.                         |
 | Peak speed    | Several orders within a minute     | Orders wait in a queue. Real speed must be measured (phase 4).           |
+| Speed target  | Signal to order sent: under 0.5 s  | The app now sends at once. ODIN's own delay is still unknown.            |
+| Contracts     | Any strike, at any time            | Best case: change the strike in an open order form (test it first).      |
 | PC            | Separate PC, used only for the bot | Nobody touches it in market hours. It stays on, awake and unlocked.      |
 | Signal script | Not built yet                      | We define the signal format first (section 3).                           |
 | Front screen  | Windows desktop app in Python      | Your own name and design, without ODIN's logo or files.                  |
@@ -208,6 +211,8 @@ pressing keys for whichever window is in front. The digits cannot end up in anot
 Not known yet:
 
 - Whether ODIN's real price box accepts the digits (next test).
+- Whether ODIN really switches contract when the bot changes the strike in an open form, and how
+  fast (`odin_timing.py` tests this).
 - Whether the bot can read the market watch and the order book.
 - How many seconds a complete order takes.
 - Whether ODIN on the separate PC needs any setup by "Your Broking Firm".
