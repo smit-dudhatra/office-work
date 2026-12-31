@@ -229,8 +229,7 @@ class Engine:
         """Block all new orders. Orders already placed and open positions are left alone."""
         self.stop_reason = reason
         self._write('stop', reason=reason)
-        for order in self._with_status('waiting'):
-            self._update(order, 'cancelled', 'Stopped before it was sent')
+        self._cancel_waiting()
 
     def resume(self):
         if self.clock().date() == self.day:
@@ -244,8 +243,15 @@ class Engine:
             if not self.stop_reason:
                 self.stop('A new day has started. Close and reopen the app.')
             return
-        self._send_next(now)
+        if self.stop_reason:
+            # Not every stop comes through stop(): after an internal error only the reason is set.
+            self._cancel_waiting()
+        else:
+            self._send_next(now)
         self._update_open_orders(now)
+
+    def has_waiting(self):
+        return bool(self._with_status('waiting'))
 
     def positions(self):
         book = {}
@@ -393,6 +399,10 @@ class Engine:
                 self._update(order, 'unsure', reason or 'No clear answer')
                 self.stop('Not sure whether an order went through. Check it before resuming.')
             return
+
+    def _cancel_waiting(self):
+        for order in self._with_status('waiting'):
+            self._update(order, 'cancelled', 'Stopped before it was sent')
 
     def _update_open_orders(self, now):
         for order in self._with_status('placed'):

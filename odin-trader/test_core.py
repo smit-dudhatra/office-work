@@ -220,6 +220,17 @@ class EngineTest(unittest.TestCase):
         self.engine.resume()
         self.assertEqual(self.engine.submit(self.order(price=9950)).status, 'waiting')
 
+    def test_nothing_is_sent_while_stopped_by_an_internal_error(self):
+        sender = BrokenSender(('placed', ''))
+        self.engine = self.make(sender)
+        order = self.engine.submit(self.order(price=9900))
+        self.engine.stop_reason = 'Internal error'  # app.py sets this itself when step() fails.
+        self.engine.step()
+        self.assertEqual((order.status, sender.calls), ('cancelled', 0))
+        self.engine.resume()
+        self.engine.step()
+        self.assertEqual((order.status, sender.calls), ('cancelled', 0))
+
     def test_an_unclear_result_stops_everything_and_is_never_retried(self):
         for answer in (('unsure', ''), ('strange', ''), OSError('lost')):
             with self.subTest(answer):

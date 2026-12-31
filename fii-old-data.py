@@ -14,9 +14,27 @@ or has no data for a day, the next one fills that day:
   Buy/Sell (Rs Cr)
 
 Sensibull only serves the latest ~7 months (June-December 2026 as of Dec
-2026); older months come from the others. Checked against Sensibull for
-June-December 2026: NSE and Moneycontrol match exactly. Trendlyne keeps one
-decimal, so a whole-crore figure can be 1 Cr off on a few days.
+2026); older months come from the others.
+
+Fallbacks checked against Sensibull on 26 Dec 2026 (compare-fii-sources.py),
+raw numbers, 1 Jun - 24 Dec 2026, 144 trading days:
+
+  source        values                          compared  differences
+  NSE           open interest, every column       10,368  0
+  NSE           Nifty / BankNifty close, chg %       576  0
+  NSE           FII index futures Buy/Sell           144  0
+  Moneycontrol  FII / DII cash buy, sell, net        864  0
+  Moneycontrol  Nifty close, chg %                   288  0
+  Trendlyne     FII / DII cash buy, sell, net        864  772, all rounding
+  Trendlyne     FII index futures Buy/Sell           144  127, all rounding
+
+  No source missed a trading day Sensibull had, or had one it lacked. The
+  files built with --skip sensibull (NSE + Moneycontrol) matched the
+  Sensibull files cell for cell. Trendlyne keeps one decimal, so it is at
+  most 0.05 Cr off; 36 times that moves a whole-crore cell by 1 Cr
+  (Sensibull x.46-x.49 rounds down, Trendlyne x.5 up): FII Cash 4, DII Cash
+  5, FII Index Futures Buy/Sell 5, cash_* detail columns 22. No BULLISH /
+  BEARISH label changed. Every difference: fii_dii_data/comparison/.
 
 No logins or cookies: Sensibull's anonymous token is fetched on every run.
 The NSE .xls needs xlrd (python -m pip install xlrd); without it Trendlyne

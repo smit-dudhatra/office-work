@@ -145,6 +145,12 @@ class App:
 
     def _tick(self):
         try:
+            self._step()
+        finally:
+            self.root.after(REFRESH_MS, self._tick)
+
+    def _step(self):
+        try:
             if not self.watchlist_ready and self.prices.ready.is_set():
                 self._load_watchlist()
             self.engine.step()
@@ -153,8 +159,12 @@ class App:
             # For example a full disk: without a reliable order log, trading must not go on.
             self.engine.stop_reason = f'Internal error ({type(error).__name__}: {error})'
             self.say(self.engine.stop_reason, RED)
-        finally:
-            self.root.after(REFRESH_MS, self._tick)
+
+    def send_now(self):
+        """Send waiting orders at once instead of at the next refresh. Call it after every submit."""
+        self._step()
+        if self.engine.has_waiting() and not self.engine.stop_reason:
+            self.root.after(1, self.send_now)  # One at a time, so the stop button works in between.
 
     def _refresh(self):
         price = lambda paise: '-' if paise is None else rupees(paise)
@@ -339,6 +349,7 @@ class App:
             self.say(f'Sent for practice: {side} {units} {contract.label} at {rupees(limit)}')
             window.destroy()
             self.watch.focus_set()
+            self.send_now()
 
         def refresh():
             if not window.winfo_exists():

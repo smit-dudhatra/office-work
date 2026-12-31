@@ -56,10 +56,10 @@ class FormError(Exception):
     """Something is not exactly as expected. The caller must stop, never guess or retry."""
 
 
-def send_message(handle, message, wparam, lparam):
+def send_message(handle, message, wparam, lparam, timeout=TIMEOUT_MS):
     result = ctypes.c_size_t()
     if not user32.SendMessageTimeoutW(handle, message, wparam, lparam, SMTO_ABORTIFHUNG,
-                                      TIMEOUT_MS, ctypes.byref(result)):
+                                      timeout, ctypes.byref(result)):
         raise FormError('ODIN did not accept or answer a message. Is this terminal running as '
                         'administrator?')
     return result.value

@@ -17,29 +17,33 @@ order was not sent. The bot now answers that one question itself.
 **Opening the form is built but not yet tried on ODIN:** `odin_watch.py` finds the contract in the
 market watch, selects it and sends F1 or F2 to that list. Until that works on the real ODIN, you
 still open the form yourself before running `real_order.py`.
+**Measuring the speed is built but not yet tried on ODIN:** `odin_timing.py` measures how fast the
+form takes a new strike, and cannot submit. It has only been tested on a fake form so far.
 To start the practice app: `python D:\office-work\odin-trader\app.py`
 
 ---
 
 ## 1. Decisions so far
 
-| Question      | Decision                             | What it means for the design                                              |
-|---------------|--------------------------------------|---------------------------------------------------------------------------|
-| Account       | Your own account only                | One client code. The bot refuses to trade if a different one is showing.  |
-| Route         | Key presses into ODIN, no API        | No API key needed. The API stays a later option.                          |
-| Peak speed    | Several orders within a minute       | Orders wait in a queue. Real speed must be measured (phase 4).            |
-| PC            | Separate PC, used only for the bot   | Nobody touches it in market hours. It stays on, awake and unlocked.       |
-| Signal script | Not built yet                        | We define the signal format first (section 3).                            |
-| Front screen  | Windows desktop app in Python        | Your own name and design, without ODIN's logo or files.                   |
-| Prices        | Live market prices                   | They come from Angel One or Upstox, not from ODIN (section 2).            |
+| Question      | Decision                           | What it means for the design                                             |
+| ------------- | ---------------------------------- | ------------------------------------------------------------------------ |
+| Account       | Your own account only              | One client code. The bot refuses to trade if a different one is showing. |
+| Route         | Key presses into ODIN, no API      | No API key needed. The API stays a later option.                         |
+| Peak speed    | Several orders within a minute     | Orders wait in a queue. Real speed must be measured (phase 4).           |
+| Speed target  | Signal to order sent: under 0.5 s  | The app now sends at once. ODIN's own delay is still unknown.            |
+| Contracts     | Any strike, at any time            | Best case: change the strike in an open order form (test it first).      |
+| PC            | Separate PC, used only for the bot | Nobody touches it in market hours. It stays on, awake and unlocked.      |
+| Signal script | Not built yet                      | We define the signal format first (section 3).                           |
+| Front screen  | Windows desktop app in Python      | Your own name and design, without ODIN's logo or files.                  |
+| Prices        | Live market prices                 | They come from Angel One or Upstox, not from ODIN (section 2).           |
 
 Other routes considered on 2026-12-30:
 
-| Route                               | Outcome    | Why                                                                     |
-|-------------------------------------|------------|-------------------------------------------------------------------------|
-| Copy ODIN's own private connection  | Ruled out  | Undocumented, likely breaks the ODIN and broker terms, and a wrong guess could place a wrong order. |
-| Angel One or Upstox order API       | Not chosen | Trades stay with BP Equities.                                           |
-| Official ODIN API via BP Equities   | Fallback   | Used only if key presses turn out too slow or unreliable (after phase 4). |
+| Route                                     | Outcome    | Why                                                                                                 |
+| ----------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------- |
+| Copy ODIN's own private connection        | Ruled out  | Undocumented, likely breaks the ODIN and broker terms, and a wrong guess could place a wrong order. |
+| Angel One or Upstox order API             | Not chosen | Trades stay with "Your Broking Firm".                                                               |
+| Official ODIN API via "Your Broking Firm" | Fallback   | Used only if key presses turn out too slow or unreliable (after phase 4).                           |
 
 ---
 
@@ -68,12 +72,12 @@ Other routes considered on 2026-12-30:
 
 ### What the front screen shows
 
-| Area         | Content                                                              |
-|--------------|----------------------------------------------------------------------|
-| Market watch | Your chosen contracts with live prices                               |
-| Order form   | Buy/sell, contract, quantity, limit price, with shortcut keys        |
+| Area         | Content                                                               |
+| ------------ | --------------------------------------------------------------------- |
+| Market watch | Your chosen contracts with live prices                                |
+| Order form   | Buy/sell, contract, quantity, limit price, with shortcut keys         |
 | Order list   | Every order and its state: waiting, placed, rejected, refused, unsure |
-| Status bar   | Practice or real, price feed on/off, ODIN ready or not, stop button  |
+| Status bar   | Practice or real, price feed on/off, ODIN ready or not, stop button   |
 
 ### Where the prices come from
 
@@ -135,18 +139,18 @@ alerts you. It never tries again by itself, because that could buy or sell twice
 The backend script sends each signal to the bot as a local web request and gets an immediate
 answer: accepted, or refused with a reason.
 
-| Field         | Example                   | Why it is needed                                       |
-|---------------|---------------------------|--------------------------------------------------------|
-| Signal ID     | A unique number           | The same ID is never placed twice.                     |
-| Time created  | 10:15:03                  | Lets the bot spot old signals.                         |
-| Valid for     | 20 seconds                | A late signal is dropped, not placed at a bad price.   |
-| Action        | BUY or SELL               |                                                        |
-| Purpose       | Entry or exit             | A missed exit is more serious, so it alerts louder.    |
-| Instrument    | Exchange, symbol, expiry, strike, CE/PE | Must identify exactly one contract.      |
-| Quantity      | In units, not lots        | One fixed meaning avoids lot-size mistakes.            |
-| Order type    | Limit                     | Version 1 is limit only, so a delay cannot fill at any price. |
-| Price         | 125.50                    | The limit price.                                       |
-| Product type  | Intraday or carry-forward | Must match the choice in ODIN's order form.            |
+| Field        | Example                                 | Why it is needed                                              |
+| ------------ | --------------------------------------- | ------------------------------------------------------------- |
+| Signal ID    | A unique number                         | The same ID is never placed twice.                            |
+| Time created | 10:15:03                                | Lets the bot spot old signals.                                |
+| Valid for    | 20 seconds                              | A late signal is dropped, not placed at a bad price.          |
+| Action       | BUY or SELL                             |                                                               |
+| Purpose      | Entry or exit                           | A missed exit is more serious, so it alerts louder.           |
+| Instrument   | Exchange, symbol, expiry, strike, CE/PE | Must identify exactly one contract.                           |
+| Quantity     | In units, not lots                      | One fixed meaning avoids lot-size mistakes.                   |
+| Order type   | Limit                                   | Version 1 is limit only, so a delay cannot fill at any price. |
+| Price        | 125.50                                  | The limit price.                                              |
+| Product type | Intraday or carry-forward               | Must match the choice in ODIN's order form.                   |
 
 If the script runs on a different PC, the bot accepts signals only from that PC and only with a
 secret key. The bot is never opened to the internet.
@@ -159,16 +163,16 @@ The bot refuses any signal that breaks a limit. **You choose the numbers.** Unti
 `limits.json` holds low placeholder values. The daily order and loss limits still let you send
 orders that only reduce an open position, so you are never locked into one.
 
-| Limit                          | Your value |
-|--------------------------------|------------|
-| Allowed instruments            | to decide  |
-| Maximum quantity per order     | to decide  |
-| Maximum value per order        | to decide  |
-| Maximum orders per minute      | to decide after phase 4 |
-| Maximum orders per day         | to decide  |
-| Maximum daily loss             | to decide  |
-| Trading hours                  | to decide  |
-| Distance of price from market  | 5%, but only for buys above and sells below the market |
+| Limit                         | Your value                                             |
+| ----------------------------- | ------------------------------------------------------ |
+| Allowed instruments           | to decide                                              |
+| Maximum quantity per order    | to decide                                              |
+| Maximum value per order       | to decide                                              |
+| Maximum orders per minute     | to decide after phase 4                                |
+| Maximum orders per day        | to decide                                              |
+| Maximum daily loss            | to decide                                              |
+| Trading hours                 | to decide                                              |
+| Distance of price from market | 5%, but only for buys above and sells below the market |
 
 Also always on:
 
@@ -197,7 +201,7 @@ Two limits to understand:
 
 Known (from reading window types only; nothing was clicked, typed or ordered):
 
-- This PC runs ODIN Client 10.0.5.0 from BP Equities.
+- This PC runs ODIN Client 10.0.5.0 from "Your Broking Firm".
 - It uses standard Windows text boxes, dropdowns and lists, so filling and reading them looks feasible.
 - It runs as administrator, so the bot must too.
 - **Keys (from you):** F1 or + opens the buy form, F2 or - the sell form, F4 a new market watch.
@@ -220,9 +224,11 @@ Not known yet:
 - The text of ODIN's second message after the price question.
 - How your market watch names contracts, and how to add a missing contract automatically. You chose
   automatic adding; it comes after opening the form works.
+- Whether ODIN really switches contract when the bot changes the strike in an open form, and how
+  fast (`odin_timing.py` tests this).
 - Whether the bot can read the market watch and the order book.
 - How many seconds a complete order takes.
-- Whether ODIN on the separate PC needs any setup by BP Equities.
+- Whether ODIN on the separate PC needs any setup by "Your Broking Firm".
 
 ---
 
@@ -233,10 +239,10 @@ an exchange-issued Algo ID. Orders placed by key presses would probably look lik
 with no Algo ID.
 
 How the rules treat a key-press bot is **not confirmed**. The NSE FAQ could not be opened when this
-plan was written. On 2026-12-30 you said that BP Equities agrees. Keep that agreement in writing,
+plan was written. On 2026-12-30 you said that "Your Broking Firm" agrees. Keep that agreement in writing,
 including whether these orders need an Algo ID.
 
-Questions to send BP Equities:
+Questions to send "Your Broking Firm":
 
 1. May I use my own program to enter orders in ODIN Client automatically, for my own account only?
 2. Does this need registration or an Algo ID, and how would the orders be tagged?
@@ -248,16 +254,16 @@ Questions to send BP Equities:
 
 ## 8. Phases
 
-| Phase | What happens | Touches ODIN? | Done when |
-|-------|--------------|---------------|-----------|
-| 1. Prepare | You write down your key sequence and message BP Equities. We agree the limits. | No | Sections 3 and 4 are filled in |
-| 2a. Core and front screen | Safety checks, queue, log, stop button, and the app with live prices. Practice mode only. | No | You can place practice orders, and bad, duplicate and old ones are refused in tests |
-| 2b. Signal input | The backend script can send orders into the same queue. Still practice mode only. | No | A test script's signals show up in the front screen |
-| 3. Practice window | The bot types into a fake order form we build, including popups and errors. | No | It never submits a wrong form and always stops when unsure |
-| 4. Fill, don't submit | The bot fills ODIN's real order form, reads it back and cancels. We measure the speed. | Yes, with your permission | 50 fills in a row with no mistakes |
-| 5. First real order | One order of the smallest size while you watch. | Yes, real money | BP Equities has agreed in writing, and the order book check is correct |
-| 6. Supervised | Small real orders for several days while you watch. | Yes, real money | No unexplained stops or mismatches |
-| 7. Unattended | Runs alone with low limits, raised slowly. | Yes, real money | You are comfortable with the results |
+| Phase                     | What happens                                                                              | Touches ODIN?             | Done when                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------- |
+| 1. Prepare                | You write down your key sequence and message "Your Broking Firm". We agree the limits.    | No                        | Sections 3 and 4 are filled in                                                      |
+| 2a. Core and front screen | Safety checks, queue, log, stop button, and the app with live prices. Practice mode only. | No                        | You can place practice orders, and bad, duplicate and old ones are refused in tests |
+| 2b. Signal input          | The backend script can send orders into the same queue. Still practice mode only.         | No                        | A test script's signals show up in the front screen                                 |
+| 3. Practice window        | The bot types into a fake order form we build, including popups and errors.               | No                        | It never submits a wrong form and always stops when unsure                          |
+| 4. Fill, don't submit     | The bot fills ODIN's real order form, reads it back and cancels. We measure the speed.    | Yes, with your permission | 50 fills in a row with no mistakes                                                  |
+| 5. First real order       | One order of the smallest size while you watch.                                           | Yes, real money           | "Your Broking Firm" has agreed in writing, and the order book check is correct      |
+| 6. Supervised             | Small real orders for several days while you watch.                                       | Yes, real money           | No unexplained stops or mismatches                                                  |
+| 7. Unattended             | Runs alone with low limits, raised slowly.                                                | Yes, real money           | You are comfortable with the results                                                |
 
 **Decision after phase 4:** if the measured speed cannot handle your busiest minute, we either
 reduce the number of orders or move to the API. Only the key-pressing part would change.
