@@ -1,4 +1,5 @@
 """Fill ODIN's open order form and read it back. IT CANNOT SUBMIT: there is no code here that does.
+(real_order.py is the program that submits.)
 
 First open the form in ODIN yourself: select the contract in the market watch and press F1 or F2.
 Then, from a terminal opened with "Run as administrator" (ODIN runs as administrator too):
@@ -55,7 +56,7 @@ class FormError(Exception):
     """Something is not exactly as expected. The caller must stop, never guess or retry."""
 
 
-def _message(handle, message, wparam, lparam):
+def send_message(handle, message, wparam, lparam):
     result = ctypes.c_size_t()
     if not user32.SendMessageTimeoutW(handle, message, wparam, lparam, SMTO_ABORTIFHUNG,
                                       TIMEOUT_MS, ctypes.byref(result)):
@@ -64,9 +65,9 @@ def _message(handle, message, wparam, lparam):
     return result.value
 
 
-def _text(handle):
+def text_of(handle):
     buffer = ctypes.create_unicode_buffer(256)
-    _message(handle, WM_GETTEXT, 256, ctypes.cast(buffer, ctypes.c_void_p))
+    send_message(handle, WM_GETTEXT, 256, ctypes.cast(buffer, ctypes.c_void_p))
     return buffer.value.strip()
 
 
@@ -85,6 +86,7 @@ def _process_name(handle):
 
 
 def _windows(enumerate_with, keep):
+    """All windows from one of Windows' enumerate functions that `keep` returns true for."""
     found = []
 
     def visit(handle, _):
@@ -96,36 +98,45 @@ def _windows(enumerate_with, keep):
     return found
 
 
+def main_windows(process):
+    """The visible top-level windows of a program, popups included."""
+    return _windows(lambda visit: user32.EnumWindows(visit, 0),
+                    lambda handle: user32.IsWindowVisible(handle) and _process_name(handle) == process)
+
+
+def visible_parts(window):
+    return _windows(lambda visit: user32.EnumChildWindows(window, visit, 0), user32.IsWindowVisible)
+
+
 class OrderForm:
     """The one visible order form in ODIN."""
 
     def __init__(self, process=PROCESS):
-        mains = _windows(lambda visit: user32.EnumWindows(visit, 0),
-                         lambda h: user32.IsWindowVisible(h) and _process_name(h) == process)
+        mains = main_windows(process)
         if not mains:
             raise FormError('ODIN is not open.')
-        submit_ids = {}
-        for main in mains:
-            for handle in _windows(lambda visit: user32.EnumChildWindows(main, visit, 0),
-                                   user32.IsWindowVisible):
+        by_parent = {}
+        for window in mains:
+            for handle in visible_parts(window):
                 parent = user32.GetParent(handle)
-                submit_ids.setdefault(parent, {})[user32.GetDlgCtrlID(handle)] = handle
-        forms = [controls for controls in submit_ids.values()
+                by_parent.setdefault(parent, {})[user32.GetDlgCtrlID(handle)] = handle
+        forms = [controls for controls in by_parent.values()
                  if set(FIELDS.values()) <= set(controls)]
         if len(forms) != 1:
             raise FormError('Open exactly one order form in ODIN first (F1 or F2 on the contract). '
                             f'Forms found: {len(forms)}.')
+        self._controls = forms[0]
         self._handles = {name: forms[0][number] for name, number in FIELDS.items()}
         window = user32.GetParent(self._handles['price'])
         titles = []
         while window:
-            titles.append(_text(window))
+            titles.append(text_of(window))
             window = user32.GetParent(window)
         if not any(title.startswith(FORM_TITLE) for title in titles):
             raise FormError(f'This is not the "{FORM_TITLE}" form.')
 
     def read(self):
-        return {name: _text(handle) for name, handle in self._handles.items()}
+        return {name: text_of(handle) for name, handle in self._handles.items()}
 
     def type_number(self, name, text):
         """Replace the contents of the quantity or price box, digit by digit."""
@@ -134,9 +145,9 @@ class OrderForm:
         handle = self._handles[name]
         if not user32.IsWindowEnabled(handle):
             raise FormError(f'The {name} box is disabled.')
-        _message(handle, EM_SETSEL, 0, -1)
+        send_message(handle, EM_SETSEL, 0, -1)
         for character in text:
-            _message(handle, WM_CHAR, ord(character), 1)
+            send_message(handle, WM_CHAR, ord(character), 1)
 
 
 def expected_form(side, symbol, expiry, strike, option, quantity, price, client):

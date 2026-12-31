@@ -111,8 +111,8 @@ class EngineTest(unittest.TestCase):
             (dict(quantity=195), 'above your limit of 130'),
             (dict(price=0), 'above zero'),
             (dict(price=10011), 'multiple of 0.05'),
-            (dict(price=10505), 'away from the market'),
-            (dict(price=9495), 'away from the market'),
+            (dict(price=10505), 'above the market'),
+            (dict(side=SELL, price=9495), 'below the market'),
             (dict(created=(START - timedelta(seconds=21)).isoformat()), 'too old'),
             (dict(created=(START + timedelta(seconds=60)).isoformat()), 'in the future'),
             (dict(created='yesterday'), 'valid creation time'),
@@ -122,6 +122,20 @@ class EngineTest(unittest.TestCase):
             with self.subTest(changes):
                 self.assertRefused(self.engine.submit(self.order(**changes)), words)
         self.assertEqual(self.engine.orders_today(), 0)
+
+    def test_prices_that_can_only_wait_are_allowed(self):
+        self.assertEqual(self.send(BUY, price=100).status, 'placed')
+        self.assertEqual(self.send(SELL, price=20000).status, 'placed')
+
+    def test_unsure_order_can_be_resolved_once(self):
+        self.engine = self.make(BrokenSender(('unsure', '')))
+        order = self.send()
+        self.engine.resolve(order.id, 'filled')
+        self.assertEqual(self.engine.positions()[CE].net, 65)
+        with self.assertRaises(ValueError):
+            self.engine.resolve(order.id, 'rejected')
+        self.assertTrue(self.engine.stop_reason)
+        self.assertEqual(self.make().positions()[CE].net, 65)
 
     def test_order_value_limit(self):
         self.engine = self.make(max_order_value=650_000)
@@ -195,7 +209,7 @@ class EngineTest(unittest.TestCase):
         order = self.engine.submit(self.order())
         self.prices.move(CE, 9000)
         self.engine.step()
-        self.assertRefused(order, 'away from the market')
+        self.assertRefused(order, 'above the market')
 
     def test_stop_cancels_the_queue_and_blocks_new_orders(self):
         resting, waiting = self.send(price=9900), self.engine.submit(self.order())

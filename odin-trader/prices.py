@@ -173,6 +173,7 @@ class AngelPrices:
         self.status, self.failed = message, True
 
     def _log_in(self, rows):
+        os.chdir(Path(__file__).resolve().parent)  # SmartApi makes a logs folder wherever it runs.
         import pyotp
         from dotenv import dotenv_values
         from SmartApi import SmartConnect

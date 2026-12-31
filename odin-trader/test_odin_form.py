@@ -5,6 +5,7 @@ The fake form is made of the same kinds of Windows boxes, with the same IDs, on 
 desktop, so nothing appears on the screen.
 """
 import ctypes
+import os
 import sys
 import threading
 import unittest
@@ -32,16 +33,21 @@ GOOD = dict(side='BUY', symbol='NIFTY', expiry='05JAN2027', strike='26400', opti
 COMBOS = ('exchange', 'book', 'expiry', 'strike', 'option', 'account type', 'product', 'validity')
 
 
+def enter_hidden_desktop():
+    """Move this thread to an invisible desktop, so its windows never appear on the screen."""
+    desktop = user32.CreateDesktopW(f'odin_form_test_{os.getpid()}', None, None, 0, 0x10000000, None)
+    if not desktop or not user32.SetThreadDesktop(desktop):
+        raise RuntimeError('No hidden desktop')
+
+
 def on_hidden_desktop(test):
     """Run a test on its own thread, attached to an invisible desktop."""
     def run(self):
         failures = []
 
         def body():
-            desktop = user32.CreateDesktopW('odin_form_test', None, None, 0, 0x10000000, None)
             try:
-                if not desktop or not user32.SetThreadDesktop(desktop):
-                    raise RuntimeError('No hidden desktop')
+                enter_hidden_desktop()
                 test(self)
             except BaseException as error:
                 failures.append(error)
@@ -55,9 +61,9 @@ def on_hidden_desktop(test):
 
 
 class FakeOdin:
-    def __init__(self, title='Derivatives Order Entry   ', **changes):
+    def __init__(self, title='Derivatives Order Entry   ', main=None, **changes):
         values = {**expected_form(**GOOD), 'strike': '26400.00', 'price': '2.65', **changes}
-        self.main = self._window('#32770', 'ODIN', WS_VISIBLE, None, 0)
+        self.main = main or self._window('#32770', 'ODIN', WS_VISIBLE, None, 0)
         frame = self._window('#32770', title, WS_VISIBLE | WS_CHILD, self.main, 65282)
         self.controls = {}
         for name, number in FIELDS.items():

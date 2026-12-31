@@ -162,6 +162,7 @@ class Limits:
 
 class PracticeSender:
     """A pretend exchange with fake money. Fills the whole order once the live price reaches it."""
+    forgets_on_restart = True
 
     def send(self, order):
         """Return (result, reason); result is 'placed', 'rejected' or 'unsure'."""
@@ -213,6 +214,16 @@ class Engine:
         order = self.orders[order_id]
         if order.status in ('waiting', 'placed'):
             self._update(order, 'cancelled', 'Cancelled by you')
+
+    def resolve(self, order_id, status):
+        """Record what the user found out about an unsure order. Does not resume trading."""
+        order = self.orders[order_id]
+        if order.status != 'unsure' or status not in ('placed', 'filled', 'rejected'):
+            raise ValueError('Only an unsure order can be resolved, as placed, filled or rejected')
+        if status == 'filled':
+            order.fill_price = order.price  # The worst price a limit order can get.
+            self._filled.append(order.id)
+        self._update(order, status, 'Checked by you')
 
     def stop(self, reason):
         """Block all new orders. Orders already placed and open positions are left alone."""
@@ -308,9 +319,13 @@ class Engine:
             return 'No live price for this contract'
         if quote.time.astimezone(IST).date() != self.day:
             return 'The last price is not from today'
-        distance = Decimal(abs(order.price - quote.ltp)) / quote.ltp * 100
-        if distance > self.limits.max_price_distance_percent:
-            return (f'Price is {distance:.1f}% away from the market ({rupees(quote.ltp)}); '
+        # Only the direction that can lose money at once: paying too much or selling too cheaply.
+        too_far = Decimal(order.price - quote.ltp) / quote.ltp * 100
+        if order.side == SELL:
+            too_far = -too_far
+        if too_far > self.limits.max_price_distance_percent:
+            return (f'{order.side} price is {too_far:.1f}% {"above" if order.side == BUY else "below"} '
+                    f'the market ({rupees(quote.ltp)}); '
                     f'your limit is {self.limits.max_price_distance_percent}%')
         return ''
 
@@ -430,7 +445,7 @@ class Engine:
         for order in list(self.orders.values()):
             if order.status == 'waiting':
                 self._update(order, 'expired', 'The app closed before it was sent')
-            elif order.status == 'placed':
+            elif order.status == 'placed' and self.sender.forgets_on_restart:
                 self._update(order, 'cancelled', 'The practice exchange restarted')
             elif order.status == 'sending':
                 self._update(order, 'unsure', 'The app closed while it was being sent')

@@ -10,7 +10,13 @@ person would.
 
 Status (2026-12-30): **phase 2a is built** and runs in practice mode only, with fake money. Nothing
 touches ODIN until you say so. **Phase 4 has started:** `odin_form.py` can fill in ODIN's open order
-form and read it back, but cannot submit it. It has only been tested on a fake form so far.
+form and read it back, but cannot submit it. You reported that it worked on the real form.
+**Phase 5 has started:** `real_order.py` fills in the open form, checks it and clicks Submit once.
+On 2026-12-30 this worked on the real form, but ODIN asked a question about the price range and that
+order was not sent. The bot now answers that one question itself.
+**Opening the form is built but not yet tried on ODIN:** `odin_watch.py` finds the contract in the
+market watch, selects it and sends F1 or F2 to that list. Until that works on the real ODIN, you
+still open the form yourself before running `real_order.py`.
 To start the practice app: `python D:\office-work\odin-trader\app.py`
 
 ---
@@ -162,7 +168,7 @@ orders that only reduce an open position, so you are never locked into one.
 | Maximum orders per day         | to decide  |
 | Maximum daily loss             | to decide  |
 | Trading hours                  | to decide  |
-| Distance of price from market  | to decide  |
+| Distance of price from market  | 5%, but only for buys above and sells below the market |
 
 Also always on:
 
@@ -196,7 +202,11 @@ Known (from reading window types only; nothing was clicked, typed or ordered):
 - It runs as administrator, so the bot must too.
 - **Keys (from you):** F1 or + opens the buy form, F2 or - the sell form, F4 a new market watch.
   A contract is added with NSE, O, OPTIDX, NIFTY, 05JAN2027, 26400, CE.
-- **Enter in the order form places the order straight away.** There is no confirmation box.
+- **Enter in the order form places the order straight away**, unless the price is outside ODIN's
+  "LTP Based Price Band". Then ODIN asks "Do you want to Submit?" (Yes/No), and you report that a
+  second message follows. Its text is not known yet, so the bot stops there.
+- **The form stays open after submitting**, so a stray extra Enter would place a second order. The
+  bot never presses Enter. It clicks the exact button it has recognised.
 - **Every field of the order form can be read**, so the bot can check the whole order before it is
   sent. Quantity is in units (65), not lots.
 - The form opens with one lot and a price close to the market, so an accidental Enter would
@@ -207,7 +217,9 @@ pressing keys for whichever window is in front. The digits cannot end up in anot
 
 Not known yet:
 
-- Whether ODIN's real price box accepts the digits (next test).
+- The text of ODIN's second message after the price question.
+- How your market watch names contracts, and how to add a missing contract automatically. You chose
+  automatic adding; it comes after opening the form works.
 - Whether the bot can read the market watch and the order book.
 - How many seconds a complete order takes.
 - Whether ODIN on the separate PC needs any setup by BP Equities.
