@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from ctypes import wintypes
 from pathlib import Path
@@ -19,6 +20,7 @@ import odin_watch
 import real_order
 import test_core
 import test_odin_form as fakes
+import test_odin_watch
 from core import BUY, SELL, Contract, Engine, Limits, Order, Quote
 from odin_form import SETTINGS, OrderForm, user32
 from real_order import PASSWORD_ID, SUBMIT_ID, TEST_PASSED, WM_COMMAND, OdinSender
@@ -368,6 +370,35 @@ class RealOrderTest(unittest.TestCase):
                     self.assertEqual((fake.submits, typed.pop()), (1, '2.50' if '2.50' in price else '0'))
                     words = 'at 2.50' if '2.50' in price else 'at MARKET PRICE (last price 2.70)'
                     self.assertIn(f'{side} 65 {LABEL} {words}', '\n'.join(self.printed))
+
+    @fakes.on_hidden_desktop
+    def test_pasted_market_orders_follow_each_other_without_waiting(self):
+        trader, waiting = self.trader(), [True, False]
+        trader.sender.watch_seconds, trader.more_waiting = 30, lambda: waiting.pop(0)
+        cheap = {('NIFTY', '05JAN2027', '26450.00', 'CE'): ('10', '2.00')}  # within the order value limit
+        with mock.patch.dict(test_odin_watch.KNOWN, cheap), LiveFake(clock=lambda: self.now) as fake:
+            started = time.monotonic()
+            for strike in ('26400', '26450'):
+                self.assertEqual(trader.order('BUY', 'NIFTY', '05JAN2027', strike, 'CE', '65'), 0, self.printed)
+            self.assertLess(time.monotonic() - started, 15)
+            # One form for each order. Only after the last one, a form is prepared for the next line.
+            self.assertEqual([key for key, _ in fake.odin.keys], [0x74, 0x70, 0x1B, 0x70, 0x1B, 0x70])
+            self.assertEqual((fake.submits, waiting), (2, []))
+
+    @fakes.on_hidden_desktop
+    def test_an_order_with_a_price_is_still_watched(self):
+        with LiveFake() as fake:
+            started = time.monotonic()
+            self.check(fake, self.send(), 'placed', 1)
+            self.assertGreater(time.monotonic() - started, 0.6)
+
+    @fakes.on_hidden_desktop
+    def test_a_message_that_opens_while_the_form_closes_makes_the_order_unsure(self):
+        with LiveFake(QUESTION) as fake, mock.patch.object(OdinSender, '_watch', lambda *_: ('placed', 'Submitted.')):
+            order = self.send(price=0)
+            self.check(fake, order, 'unsure', 1)
+            self.assertIn('NOT answered: Odin95 | Price specified is lesser', order.reason)
+            self.assertTrue(self.engine.stop_reason)
 
     @fakes.on_hidden_desktop
     def test_no_question_about_a_market_order_is_answered(self):

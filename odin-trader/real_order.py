@@ -14,6 +14,8 @@
    With a price, exactly that price is used. Without one (or with 0) the bot types 0. You use that
    as a market order, which can fill at ANY price: your price limit cannot protect it. Only the
    quantity and the order value are limited, the value worked out from the last price.
+   After an order with a price the bot watches ODIN for 3 seconds, in case it shows a message. After a
+   market order it does not wait, so the next order can follow at once.
 
    "ready" is optional. After it, an order for the same contract and side is fast, because only
    quantity and price are left to type. While a form is open, Enter in ODIN places a REAL order.
@@ -72,6 +74,7 @@ PASSWORD_ID = 2878
 UNLOCK_SECONDS = 5  # How long ODIN gets to accept a password.
 USABLE_SECONDS = 0.5  # How long ODIN must then stay open before the password counts as right.
 SAME_PRICE_SECONDS = 0.3  # The engine asks for the price several times for one order.
+MARKET_WATCH_SECONDS = 0.05  # After a market order: only long enough for ODIN to take the click.
 RECHECK_SECONDS = 0.2  # ODIN could still change the filled form. It is read again after this long.
 KINDS, TYPES = ('BUY', 'SELL'), ('CE', 'PE')
 TEST_PASSED = 'TEST ONLY. Every field is right. Submit was NOT clicked.'
@@ -271,6 +274,8 @@ class OdinSender:
         result, reason = self._watch(order, windows)
         if result == 'placed':
             reason += self._close_form()
+            if blocked_by_message(self.process):  # It opened while the form was being closed.
+                return 'unsure', f'Submitted. {self._open_message(windows)}'
         return result, reason
 
     def fill_price(self, order, quote):
@@ -287,7 +292,7 @@ class OdinSender:
     def _watch(self, order, windows_before):
         """Answer the known price question once. Anything else that opens makes the order unsure."""
         answered = ''
-        end = time.monotonic() + self.watch_seconds
+        end = time.monotonic() + (MARKET_WATCH_SECONDS if order.price == MARKET else self.watch_seconds)
         while time.monotonic() < end:
             # Windows itself can add textless overlay windows to a program. Those are not messages.
             popups = [w for w in main_windows(self.process)
@@ -305,8 +310,16 @@ class OdinSender:
                 end = time.monotonic() + self.watch_seconds
             time.sleep(0.05)
         if blocked_by_message(self.process):
-            return 'unsure', f'Submitted. {answered}ODIN is waiting for something.'
+            return 'unsure', f'Submitted. {answered}{self._open_message(windows_before)}'
         return 'placed', f'Submitted. {answered}ODIN showed no other message.'
+
+    def _open_message(self, windows_before):
+        time.sleep(0.1)  # Let the message box finish drawing before reading it.
+        texts = [' | '.join(filter(None, texts_of(window))) for window in main_windows(self.process)
+                 if window not in windows_before]
+        if not any(texts):
+            return 'ODIN is waiting for something.'
+        return f'ODIN shows a message that was NOT answered: {" || ".join(filter(None, texts))}'
 
     @staticmethod
     def _yes_button(popup, order):
@@ -397,6 +410,7 @@ class Trader:
 
     def __init__(self, folder, testing):
         self.testing, self.say = testing, Stopwatch()
+        self.more_waiting = lambda: False  # True if the next line is already typed or pasted.
         self.busy = threading.RLock()  # Held while anything is done in ODIN.
         self.options = todays_options()
         self.client = json.loads(SETTINGS.read_text(encoding='utf-8'))['client']
@@ -463,6 +477,8 @@ class Trader:
             print(f'{order.status.upper()}: {order.reason}')
             return 1
         print(f'{order.reason}\nLook at F3 in ODIN: the exchange can still reject the order.')
+        if self.more_waiting():
+            return 0  # The next order opens its own form. One for this contract would only cost time.
         try:
             self.prepare(side, symbol, expiry, strike, option)
         except FormError as error:  # The order itself is done.

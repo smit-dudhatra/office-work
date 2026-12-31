@@ -3,7 +3,7 @@
   "allowed_names": ["NIFTY", "BANKNIFTY"],
   "max_quantity_per_order": 65,
   "max_order_value_rupees": 25000,
-  "max_orders_per_minute": 5,
+  "max_orders_per_minute": 60,
   "max_orders_per_day": 20,
   "max_daily_loss_rupees": 2000,
   "trading_start": "09:15",

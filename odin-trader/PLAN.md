@@ -252,7 +252,8 @@ which is not in git. Anyone who can open that file can read them.
 4. Read the last price in Market Picture and check your limits against it. If ODIN's price is more
    than 60 seconds old, nothing is sent.
 5. Type quantity and price, read the whole form back twice, and click Submit once.
-6. Close the form and open a new one for the same contract and side, for the next order.
+6. Close the form and open a new one for the same contract and side, for the next order. If another line
+   is already waiting, for example because you pasted several, no new form is opened here.
 
 Whatever is already right is skipped. An open form is only used if everything in it is right.
 
@@ -266,6 +267,17 @@ Whatever is already right is skipped. An open form is only used if everything in
 | Other strike, close and reopen   | 4.6 s                 | 2.1 s of it is ODIN opening the form     |
 | Other strike, in the open form   | 2.9 s to 4.3 s        | 4.3 s was with another expiry            |
 | Market Picture closed (F5)       | 7.3 s                 |                                          |
+
+**Several orders pasted at once**, from one Submit to the next. Measured on the fake ODIN with 0.25 s for each
+window it opens or closes, for BUY CE, BUY PE, SELL CE, SELL PE:
+
+| Version                                   | Average gap | First to last Submit |
+| ----------------------------------------- | ----------- | -------------------- |
+| Before                                    | 4.85 s      | 14.6 s               |
+| Now, orders with a price                  | 4.5 s       | 13.5 s               |
+| Now, market orders (no price in the line) | 1.5 s       | 4.6 s                |
+
+On the real ODIN the version before took 11 s and 14 s from first to last. The new one has not run there yet.
 
 **Changing the contract in the open form** is faster than opening a new one. The risk is that the form
 shows the new strike while ODIN still holds the old contract. On 2026-12-31 you tested this three times,
@@ -290,7 +302,11 @@ So you chose to use it for real orders too, with a check every time:
 **Orders without a price** (you chose this on 2026-12-31): with a price, the bot types exactly that price.
 Without one, or with 0, it types 0, which you use as a market order.
 
-- This is not about speed. On the fake form, typing 0 instead of 125.50 saves about 0.01 s.
+- After a market order the bot does not watch ODIN for 3 seconds (you chose this on 2026-12-31, because ODIN
+  accepts them at once). It only looks once before and once after closing the form, which takes no extra
+  time. If a message is open then, the bot stops as before. Orders with a price are still watched.
+- The bot does not check that a BUY was filled before it sends the SELL (also your choice). If the BUY was
+  rejected, the SELL still goes out and opens a short position.
 - A market order can fill at any price, so the 5% price limit cannot protect it. The quantity and order
   value limits still apply, with the value worked out from the last price.
 - Any question ODIN asks about a market order is left for you, and the bot stops.
@@ -311,6 +327,8 @@ Not known yet:
 
 - Whether the real ODIN keeps a typed 0, takes it as a market order, and whether "Your Broking Firm"
   and the exchange accept that order. `bot.py test` only shows the first.
+- Whether the real ODIN always takes a market order when its form is closed right after Submit. Compare the
+  first ones in F3.
 - How many wrong passwords ODIN allows before it blocks the login.
 - The text of ODIN's second message after the price question.
 - Whether a real order goes out for the new contract after the change in the open form. Only F3 shows

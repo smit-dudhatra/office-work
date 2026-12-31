@@ -2,6 +2,7 @@
 
 Run:  python -m unittest test_bot -v
 """
+import msvcrt
 import tempfile
 import threading
 import time
@@ -109,7 +110,9 @@ class BotTest(unittest.TestCase):
                 code, trader = self.start(*wrong)
                 self.assertEqual((code, trader.call_count), (2, 0), wrong)
             self.assertEqual(self.start('real', admin=0)[1].call_count, 0)
-            self.assertEqual(self.start('real')[1].call_args, mock.call(self.folder, False))
+            trader = self.start('real')[1]
+            self.assertEqual(trader.call_args, mock.call(self.folder, False))
+            self.assertIs(trader.return_value.more_waiting, msvcrt.kbhit)
             scratch, testing = self.start('test')[1].call_args.args
             self.assertTrue(testing)
             self.assertNotEqual(Path(scratch), self.folder)

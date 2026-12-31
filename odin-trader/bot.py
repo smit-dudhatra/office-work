@@ -14,12 +14,18 @@ Then type a line and press Enter. The up arrow brings back earlier lines.
                                                (placed, filled or rejected)
      quit
 
-After a real order, a new form for the same contract opens by itself, for the next one. While a form
-is open, Enter in ODIN places a REAL order. See real_order.py for what is checked before an order.
+You can paste several orders at once. They go out one after another, and the bot does NOT check that
+the one before was filled. Market orders follow each other the fastest: after an order with a price,
+the bot first watches ODIN for 3 seconds.
+
+After a real order, a new form for the same contract opens by itself, unless another line is already
+waiting. While a form is open, Enter in ODIN places a REAL order. See real_order.py for what is
+checked before an order.
 
 While the bot runs, it KEEPS ODIN UNLOCKED: when ODIN locks itself, or you lock it, the bot unlocks
 it within seconds. To keep ODIN locked, for example during a break, type quit first.
 """
+import msvcrt
 import sys
 import tempfile
 import threading
@@ -82,6 +88,7 @@ def main(arguments):
     try:
         with only_one(), tempfile.TemporaryDirectory() as scratch:
             trader = Trader(scratch if testing else DATA, testing)
+            trader.more_waiting = msvcrt.kbhit
             print('TEST: nothing will be sent.' if testing else 'REAL ORDERS WITH REAL MONEY.',
                   'Type an order, or quit.')
             ended, prompt = threading.Event(), f'{mode.upper()}> '
