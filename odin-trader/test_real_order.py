@@ -352,6 +352,49 @@ class RealOrderTest(unittest.TestCase):
             self.assertIn('changed the form after', order.reason)
 
     @fakes.on_hidden_desktop
+    def test_without_a_price_it_is_a_market_order(self):
+        contract, real_fill, typed = ('NIFTY', '05JAN2027', '26400', 'CE'), real_order.fill, []
+
+        def fill(form, expected):
+            real_fill(form, expected)
+            typed.append(form.read()['price'])
+
+        with mock.patch.object(real_order, 'fill', fill):
+            for side, price in (('BUY', ()), ('SELL', ()), ('BUY', ('0',)), ('BUY', ('2.50',))):
+                self.now += test_core.timedelta(minutes=2)
+                with self.subTest(side=side, price=price), LiveFake(clock=lambda: self.now) as fake:
+                    trader = self.trader()
+                    self.assertEqual(trader.order(side, *contract, '65', *price), 0, self.printed)
+                    self.assertEqual((fake.submits, typed.pop()), (1, '2.50' if '2.50' in price else '0'))
+                    words = 'at 2.50' if '2.50' in price else 'at MARKET PRICE (last price 2.70)'
+                    self.assertIn(f'{side} 65 {LABEL} {words}', '\n'.join(self.printed))
+
+    @fakes.on_hidden_desktop
+    def test_no_question_about_a_market_order_is_answered(self):
+        for side in (BUY, SELL):
+            for question in (QUESTION, QUESTION.replace('lesser', 'greater')):
+                with self.subTest(side=side, question=question), LiveFake(question) as fake:
+                    order = self.send(side, price=0)
+                    self.check(fake, order, 'unsure', 1)
+                    self.assertIn('NOT answered', order.reason)
+                    self.engine.resolve(order.id, 'rejected')
+                    self.engine.resume()
+                    self.now += test_core.timedelta(minutes=2)
+
+    @fakes.on_hidden_desktop
+    def test_a_price_that_odin_puts_in_place_of_the_zero_is_not_submitted(self):
+        real_fill = real_order.fill
+
+        def fill_then_change(form, expected):
+            real_fill(form, expected)
+            fake.odin.form.set('price', '2.65')
+
+        with LiveFake() as fake, mock.patch.object(real_order, 'fill', fill_then_change):
+            order = self.send(price=0)
+            self.check(fake, order, 'rejected', 0)
+            self.assertIn("price: form shows '2.65', expected '0'", order.reason)
+
+    @fakes.on_hidden_desktop
     def test_test_mode_fills_everything_in_but_never_submits(self):
         self.engine = self.make(submit=False)
         with LiveFake(QUESTION) as fake:
@@ -372,6 +415,8 @@ class RealOrderTest(unittest.TestCase):
               mock.patch('builtins.print')):
             for words, action, values, testing in ((['test', *order], 'order', done, True),
                                                    (['ready', *order[:5]], 'prepare', done[:5], True),
+                                                   (['test', *order[:-1]], 'order', done[:-1], True),
+                                                   (order[:-1], 'order', done[:-1], False),
                                                    (order, 'order', done, False)):
                 trader.reset_mock()
                 real_order.main(words)
@@ -380,7 +425,7 @@ class RealOrderTest(unittest.TestCase):
                 self.assertEqual(trader.return_value.mock_calls, [getattr(mock.call, action)(*values)])
             trader.reset_mock()
             for wrong in ([], ['ready'], ['ready', *order], ['test', 'ready', *order[:5]], ['test'], ['test', 'test', *order],
-                          ['test', 'checked', 'placed'], ['tset', *order], [*order, 'test'], order[:-1]):
+                          ['test', 'checked', 'placed'], ['tset', *order], [*order, 'test'], order[:-2]):
                 self.assertEqual(real_order.main(wrong), 2, wrong)
             trader.assert_not_called()
 
@@ -389,7 +434,7 @@ class RealOrderTest(unittest.TestCase):
         with LiveFake() as fake:
             for side, quantity, price in ((BUY, 130, 100), (BUY, 65, 300), (SELL, 65, 240), (BUY, 64, 100)):
                 self.check(fake, self.send(side, quantity, price), 'refused', 0)
-            self.now = self.now.replace(hour=15, minute=31)
+            self.now = self.now.replace(hour=15, minute=46)
             self.check(fake, self.send(), 'refused', 0)
             self.assertEqual(fake.odin.keys, [])
 

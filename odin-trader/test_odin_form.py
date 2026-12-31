@@ -166,6 +166,10 @@ class OdinFormTest(unittest.TestCase):
         self.assertFalse(differences({'quantity': '1,300'}, {'quantity': '1300'}))
         self.assertTrue(differences({'price': '10.0'}, {'price': '1.00'}))
         self.assertTrue(differences({'price': ''}, {'price': '1.00'}))
+        for shown in ('0', '0.00', ''):  # a market order
+            self.assertFalse(differences({'price': shown}, {'price': '0'}))
+        for name, shown in (('price', '2.65'), ('price', 'x'), ('quantity', ''), ('strike', '')):
+            self.assertTrue(differences({name: shown}, {name: '0'}), name)
 
     def test_there_is_no_way_to_submit(self):
         source = Path(odin_form.__file__).read_text(encoding='utf-8')

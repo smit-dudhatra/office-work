@@ -7,8 +7,13 @@
      python real_order.py ready BUY NIFTY 05JAN2027 26400 CE            open the form in advance
      python real_order.py test BUY NIFTY 05JAN2027 26400 CE 65 1.00     everything except Submit
      python real_order.py BUY NIFTY 05JAN2027 26400 CE 65 1.00          the REAL order
+     python real_order.py BUY NIFTY 05JAN2027 26400 CE 65               the same as a MARKET ORDER
 
    For the fastest orders use bot.py, which takes the same lines but stays running.
+
+   With a price, exactly that price is used. Without one (or with 0) the bot types 0. You use that
+   as a market order, which can fill at ANY price: your price limit cannot protect it. Only the
+   quantity and the order value are limited, the value worked out from the last price.
 
    "ready" is optional. After it, an order for the same contract and side is fast, because only
    quantity and price are left to type. While a form is open, Enter in ODIN places a REAL order.
@@ -19,7 +24,7 @@
    next order. If anything is not as expected, it stops without submitting. Do not use the keyboard
    or mouse in ODIN meanwhile.
    If ODIN asks "Price is not in range of LTP Based Price Band. Do you want to Submit?", it clicks
-   Yes, but only for a buy below the range or a sell above it.
+   Yes, but only for a buy below the range or a sell above it, and never for a market order.
    If ODIN shows "Enter password to resume trading", it first types your password from
    data/odin.json, which is not in git: {"client": "...", "passwords": ["...", "..."]}
    They are tried in that order, each at most once. A wrong one moves to "tried passwords" and is
@@ -50,7 +55,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from contracts import find_option, todays_options
-from core import BUY, Engine, Limits, Order, now_ist, rupees, to_paise
+from core import BUY, MARKET, Engine, Limits, Order, now_ist, rupees, to_paise
 from odin_form import (EM_SETSEL, PROCESS, SETTINGS, TYPED, WM_CHAR, FormError, OrderForm, differences,
                        expected_form, fill, is_password_box, main_windows, readable_parts,
                        send_message, text_of, texts_of, user32, visible_parts)
@@ -75,6 +80,13 @@ SHOWN = {'side': 'Buy/Sell', 'symbol': 'Symbol', 'expiry': 'Expiry Date', 'strik
 PRICE_QUESTION = re.compile(r'Price specified is (lesser|greater) than [\d.,]+, Price is not in '
                             r'range of LTP Based Price Band\.\s*Do you want to Submit\?')
 user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+
+
+def at(order):
+    """The price of an order in words."""
+    if order.price != MARKET:
+        return f'at {rupees(order.price)}'
+    return 'at MARKET PRICE' + (f' (last price {rupees(order.last_price)})' if order.last_price else '')
 
 
 def click(button):
@@ -206,6 +218,7 @@ class OdinSender:
     'placed' means ODIN raised no objection. Whether the exchange took it is only visible in F3.
     """
     forgets_on_restart = False
+    takes_market_orders = True
 
     def __init__(self, prices, client, process=PROCESS, watch_seconds=3, settings=SETTINGS,
                  submit=True, say=lambda text: None):
@@ -228,8 +241,8 @@ class OdinSender:
                 raise FormError('Only options are supported so far.')
             name, day, month, year, strike, option = words
             expected = expected_form(order.side, name, day + month + year, strike, option,
-                                     str(order.quantity), f'{Decimal(order.price) / 100:.2f}',
-                                     self.client)
+                                     str(order.quantity), '0' if order.price == MARKET else
+                                     f'{Decimal(order.price) / 100:.2f}', self.client)
             if blocked_by_message(self.process) and not unlock(self.process, self.settings):
                 raise FormError('ODIN is showing a message. Answer it first.')
             form, prepared, self.prepared = self.odin.form, self.prepared, None
@@ -249,7 +262,7 @@ class OdinSender:
             self.say('Everything was right, and Submit was clicked.' if self.submit else
                      'Everything is right. A real order would be submitted now.')
             for field, title in SHOWN.items():  # Only now, because printing takes time too.
-                self.say(f'  {title:<13} {shown[field]:<13} OK')
+                self.say(f'  {title:<13} {shown[field] or "(empty)":<13} OK')
             if not self.submit:
                 return 'rejected', TEST_PASSED
         except FormError as error:
@@ -297,11 +310,14 @@ class OdinSender:
 
     @staticmethod
     def _yes_button(popup, order):
-        """The Yes button, if this is the price question in the direction that cannot overpay."""
+        """The Yes button, if this is the price question in the direction that cannot overpay.
+
+        Never for a market order: it has no such direction.
+        """
         parts = {text_of(part).replace('&', ''): part for part in readable_parts(popup)}
         questions = [match for match in map(PRICE_QUESTION.fullmatch, parts) if match]
         harmless = 'lesser' if order.side == BUY else 'greater'
-        if len(questions) == 1 and questions[0][1] == harmless:
+        if order.price != MARKET and len(questions) == 1 and questions[0][1] == harmless:
             return parts.get('Yes')
         return None
 
@@ -407,12 +423,12 @@ class Trader:
     def prepare(self, *wanted):
         self.say.start()
         self.ready(*wanted)
-        self.say(f'READY for: {" ".join(wanted)} <quantity> <price>')
+        self.say(f'READY for: {" ".join(wanted)} <quantity> <price, or nothing for a market order>')
         print('Careful: Enter in the ODIN form places a REAL order.')
         return 0
 
-    def order(self, side, symbol, expiry, strike, option, quantity, price):
-        """Send one order. Returns 0 if it was placed, or if a test went well."""
+    def order(self, side, symbol, expiry, strike, option, quantity, price='0'):
+        """Send one order, without a price a market order. Returns 0 if placed, or if a test went well."""
         self.say.start()
         if self.engine.stop_reason:
             raise FormError(f'{self.engine.stop_reason}\nCheck the last order with F3 in ODIN, then '
@@ -432,13 +448,13 @@ class Trader:
             if self.prices.others:
                 self.prices.others.close()
                 self.prices.others = None
-        print(f'{now_ist():%H:%M:%S} {side} {quantity} {contract.label} at {rupees(price)}')
+        print(f'{now_ist():%H:%M:%S} {side} {quantity} {contract.label} {at(order)}')
         if self.testing:
             print(f'{order.reason}\nNOTHING WAS SENT. If the form is open: Enter in it places a REAL order.')
             return 0 if order.reason == TEST_PASSED else 1
         if switched and order.status in ('placed', 'unsure'):
             print('The contract was changed in the open form. So check in F3 that the order is for:\n'
-                  f'  {side} {quantity} {symbol} {expiry} {strike} {option} at {rupees(price)}')
+                  f'  {side} {quantity} {symbol} {expiry} {strike} {option} {at(order)}')
         if order.status == 'unsure':
             print(f'{order.reason}\nLOCKED. Deal with the message in ODIN, check F3, then use: '
                   'checked placed, checked filled or checked rejected')
@@ -461,7 +477,7 @@ def record_check(engine, status):
         return 1
     for order in unsure:
         engine.resolve(order.id, status)
-        print(f'{order.side} {order.quantity} {order.label} at {rupees(order.price)}: {status}')
+        print(f'{order.side} {order.quantity} {order.label} {at(order)}: {status}')
     engine.resume()
     print('The next order is allowed again.')
     return 0
@@ -476,7 +492,7 @@ def parse(words):
     if kind == 'checked':
         good = len(values) == 1 and values[0] in ('PLACED', 'FILLED', 'REJECTED')
     else:
-        good = (len(values) == (5 if kind == 'ready' else 7) and values[0] in KINDS
+        good = (len(values) in ((5,) if kind == 'ready' else (6, 7)) and values[0] in KINDS
                 and values[4] in TYPES)
     return (kind, values) if good else ('', [])
 

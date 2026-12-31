@@ -8,7 +8,8 @@ From a terminal opened with "Run as administrator", in the odin-trader folder:
 Then type a line and press Enter. The up arrow brings back earlier lines.
 
      ready BUY NIFTY 05JAN2027 26400 CE        open the form in advance (optional)
-     BUY NIFTY 05JAN2027 26400 CE 65 1.25      the order
+     BUY NIFTY 05JAN2027 26400 CE 65 1.25      the order, at exactly this price
+     BUY NIFTY 05JAN2027 26400 CE 65           without a price: a MARKET ORDER, at ANY price
      checked placed                            after an order that was unsure: what you saw in F3
                                                (placed, filled or rejected)
      quit

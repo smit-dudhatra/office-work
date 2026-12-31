@@ -123,6 +123,29 @@ class EngineTest(unittest.TestCase):
                 self.assertRefused(self.engine.submit(self.order(**changes)), words)
         self.assertEqual(self.engine.orders_today(), 0)
 
+    def test_market_order_is_limited_by_its_value_at_the_last_price(self):
+        class Sender(BrokenSender):
+            takes_market_orders = True
+
+        self.engine = self.make(Sender(('unsure', '')))
+        self.assertRefused(self.send(price=-5), 'above zero')
+        self.prices.move(CE, 40000)  # 65 x 400 = 26,000
+        self.assertRefused(self.send(price=0), 'Order value 26,000.00')
+        self.prices.move(CE, 20000)
+        waiting = self.engine.submit(self.order(price=0))
+        self.prices.move(CE, 40000)  # The price doubles just before it is sent.
+        self.engine.step()
+        self.assertRefused(waiting, 'Order value')
+        self.now += timedelta(seconds=15)
+        self.prices.move(CE, 20000)
+        order = self.send(price=0)
+        self.assertEqual((order.status, self.engine.sender.calls), ('unsure', 1))
+        self.engine = self.make(Sender(('unsure', '')))  # 'checked filled' is a new start of the program.
+        self.engine.resolve(order.id, 'filled')
+        self.assertEqual(self.engine.orders[order.id].fill_price, 20000)  # not 0, which would be a big profit
+        self.prices.move(CE, 19000)
+        self.assertEqual(self.engine.day_pnl(), -65 * 1000)
+
     def test_prices_that_can_only_wait_are_allowed(self):
         self.assertEqual(self.send(BUY, price=100).status, 'placed')
         self.assertEqual(self.send(SELL, price=20000).status, 'placed')

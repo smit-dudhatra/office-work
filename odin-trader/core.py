@@ -24,6 +24,7 @@ from uuid import uuid4
 IST = timezone(timedelta(hours=5, minutes=30))
 BUY, SELL = 'BUY', 'SELL'
 ACTIVE = ('waiting', 'sending', 'placed')
+MARKET = 0  # the price of a market order: it fills at whatever the market offers
 CLOCK_SKEW_SECONDS = 5
 
 
@@ -70,7 +71,7 @@ class Order:
     symbol: str
     side: str
     quantity: int  # units, not lots
-    price: int  # limit price in paise
+    price: int  # limit price in paise, or MARKET
     source: str = 'screen'
     id: str = field(default_factory=lambda: uuid4().hex)
     created: str = field(default_factory=lambda: now_ist().isoformat())
@@ -79,6 +80,7 @@ class Order:
     reason: str = ''
     accepted: str = ''
     fill_price: int | None = None
+    last_price: int | None = None  # only for a market order: the last price before it was sent
 
     @property
     def signed_quantity(self):
@@ -163,6 +165,7 @@ class Limits:
 class PracticeSender:
     """A pretend exchange with fake money. Fills the whole order once the live price reaches it."""
     forgets_on_restart = True
+    takes_market_orders = False
 
     def send(self, order):
         """Return (result, reason); result is 'placed', 'rejected' or 'unsure'."""
@@ -221,7 +224,8 @@ class Engine:
         if order.status != 'unsure' or status not in ('placed', 'filled', 'rejected'):
             raise ValueError('Only an unsure order can be resolved, as placed, filled or rejected')
         if status == 'filled':
-            order.fill_price = order.price  # The worst price a limit order can get.
+            # The worst price a limit order can get. For a market order it is only an estimate.
+            order.fill_price = order.last_price if order.price == MARKET else order.price
             self._filled.append(order.id)
         self._update(order, status, 'Checked by you')
 
@@ -294,17 +298,22 @@ class Engine:
             return f'Quantity must be a multiple of the lot size, {contract.lot_size}'
         if order.quantity > limits.max_quantity_per_order:
             return f'Quantity is above your limit of {limits.max_quantity_per_order}'
-        if type(order.price) is not int or order.price <= 0:
+        market_order = order.price == MARKET and self.sender.takes_market_orders
+        if type(order.price) is not int or (order.price <= 0 and not market_order):
             return 'Price must be above zero'
         if order.price % contract.tick_size:
             return f'Price must be a multiple of {rupees(contract.tick_size)}'
-        if order.quantity * order.price > limits.max_order_value:
-            return (f'Order value {rupees(order.quantity * order.price)} is above your limit of '
-                    f'{rupees(limits.max_order_value)}')
-        return (self._timing_refusal(order, now)
+        return (self._value_refusal(order.quantity * order.price)
+                or self._timing_refusal(order, now)
                 or self._market_refusal(order, now)
                 or self._frequency_refusal(order, now)
                 or self._loss_refusal(order))
+
+    def _value_refusal(self, value):
+        if value > self.limits.max_order_value:
+            return (f'Order value {rupees(value)} is above your limit of '
+                    f'{rupees(self.limits.max_order_value)}')
+        return ''
 
     def _timing_refusal(self, order, now):
         try:
@@ -325,6 +334,9 @@ class Engine:
             return 'No live price for this contract'
         if quote.time.astimezone(IST).date() != self.day:
             return 'The last price is not from today'
+        if order.price == MARKET:  # It has no price to compare, so its value is all that can be checked.
+            order.last_price = quote.ltp
+            return self._value_refusal(order.quantity * quote.ltp)
         # Only the direction that can lose money at once: paying too much or selling too cheaply.
         too_far = Decimal(order.price - quote.ltp) / quote.ltp * 100
         if order.side == SELL:

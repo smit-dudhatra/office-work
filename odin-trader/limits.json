@@ -7,7 +7,7 @@
   "max_orders_per_day": 20,
   "max_daily_loss_rupees": 2000,
   "trading_start": "09:15",
-  "trading_end": "15:30",
+  "trading_end": "15:45",
   "max_price_distance_percent": 5,
   "order_valid_seconds": 20,
   "repeat_order_seconds": 3

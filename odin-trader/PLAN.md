@@ -153,7 +153,7 @@ answer: accepted, or refused with a reason.
 | Purpose      | Entry or exit                           | A missed exit is more serious, so it alerts louder.           |
 | Instrument   | Exchange, symbol, expiry, strike, CE/PE | Must identify exactly one contract.                           |
 | Quantity     | In units, not lots                      | One fixed meaning avoids lot-size mistakes.                   |
-| Order type   | Limit                                   | Version 1 is limit only, so a delay cannot fill at any price. |
+| Order type   | Limit                                   | Version 1 is limit only, so a delay cannot fill at any price. Typed orders may leave the price out (section 6). |
 | Price        | 125.50                                  | The limit price.                                              |
 | Product type | Intraday or carry-forward               | Must match the choice in ODIN's order form.                   |
 
@@ -176,8 +176,8 @@ orders that only reduce an open position, so you are never locked into one.
 | Maximum orders per minute     | to decide after phase 4                                |
 | Maximum orders per day        | to decide                                              |
 | Maximum daily loss            | to decide                                              |
-| Trading hours                 | to decide                                              |
-| Distance of price from market | 5%, but only for buys above and sells below the market |
+| Trading hours                 | 09:15 to 15:45 (NSE's F&O hours since 7 December 2026)  |
+| Distance of price from market | 5%, but only for buys above and sells below the market. Not for market orders |
 
 Also always on:
 
@@ -287,6 +287,20 @@ So you chose to use it for real orders too, with a check every time:
   If you stop the bot in the middle of an order, close the open form with Esc before you start it again.
 - After such an order the bot prints what to compare in F3: contract, strike and CE/PE.
 
+**Orders without a price** (you chose this on 2026-12-31): with a price, the bot types exactly that price.
+Without one, or with 0, it types 0, which you use as a market order.
+
+- This is not about speed. On the fake form, typing 0 instead of 125.50 saves about 0.01 s.
+- A market order can fill at any price, so the 5% price limit cannot protect it. The quantity and order
+  value limits still apply, with the value worked out from the last price.
+- Any question ODIN asks about a market order is left for you, and the bot stops.
+- `checked filled` records the last price before the order, because the real fill price is not known.
+- The practice app still refuses a price of 0.
+
+**Trading hours:** 09:15 to 15:45, in `limits.json`. Restart the bot after changing that file. Index options
+that expire today stop at 15:30 on the exchange. The bot has no separate rule for that: it only stops once
+ODIN's price for the contract is more than 60 seconds old.
+
 - You chose no fixed maximum time (2026-12-31). Each step has its own limit: 4 seconds for a window
   to open or close, 5 for the contract, 5 for its price. After that nothing is sent.
 - Angel One's live prices are only used if you hold a position in another contract that you reported
@@ -295,6 +309,8 @@ So you chose to use it for real orders too, with a check every time:
 
 Not known yet:
 
+- Whether the real ODIN keeps a typed 0, takes it as a market order, and whether "Your Broking Firm"
+  and the exchange accept that order. `bot.py test` only shows the first.
 - How many wrong passwords ODIN allows before it blocks the login.
 - The text of ODIN's second message after the price question.
 - Whether a real order goes out for the new contract after the change in the open form. Only F3 shows

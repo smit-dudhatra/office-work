@@ -222,13 +222,14 @@ def expected_form(side, symbol, expiry, strike, option, quantity, price, client)
 
 
 def differences(actual, expected, skip=()):
-    """Every field that is not exactly as expected, as readable text."""
+    """Every field that is not exactly as expected, as readable text. An empty price counts as 0."""
     wrong = []
     for name, want in expected.items():
         have = actual[name]
         if name in NUMBERS:
             try:
-                same = Decimal(have.replace(',', '')) == Decimal(want)
+                number = have.replace(',', '') or ('0' if name == 'price' else '')
+                same = Decimal(number) == Decimal(want)
             except InvalidOperation:
                 same = False
         else:

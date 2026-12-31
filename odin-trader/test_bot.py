@@ -36,6 +36,9 @@ class BotTest(unittest.TestCase):
         for testing in (False, True):
             self.handle(f'  {LINE}  ', testing).order.assert_called_once_with(*VALUES)
 
+    def test_a_line_without_a_price_is_a_market_order(self):
+        self.handle(LINE.removesuffix(' 1.25')).order.assert_called_once_with(*VALUES[:6])
+
     def test_a_test_line_is_never_sent_by_the_real_bot(self):
         self.assertEqual(self.handle(f'test {LINE}').mock_calls, [])
         self.assertIn('REAL orders', self.printed[-1])
@@ -46,7 +49,7 @@ class BotTest(unittest.TestCase):
         self.assertEqual(trader.mock_calls, [mock.call.prepare(*VALUES[:5])])
 
     def test_unclear_lines_do_nothing(self):
-        for line in ('', '   ', 'buy', LINE + ' 1', LINE.replace('buy', 'by'), LINE.replace(' ce', ' xe'), 'ready ' + LINE,
+        for line in ('', '   ', 'buy', LINE + ' 1', LINE.removesuffix(' 65 1.25'), LINE.replace('buy', 'by'), LINE.replace(' ce', ' xe'), 'ready ' + LINE,
                      'checked', 'checked maybe', 'tset ' + LINE, 'real ' + LINE, '65 1.25', 'test', 'test ready ' + LINE):
             self.assertEqual(self.handle(line).mock_calls, [], line)
 
