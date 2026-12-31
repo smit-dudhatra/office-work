@@ -33,11 +33,17 @@ GOOD = dict(side='BUY', symbol='NIFTY', expiry='05JAN2027', strike='26400', opti
 COMBOS = ('exchange', 'book', 'expiry', 'strike', 'option', 'account type', 'product', 'validity')
 
 
-def enter_hidden_desktop():
+def enter_hidden_desktop(owner=None):
     """Move this thread to an invisible desktop, so its windows never appear on the screen."""
-    desktop = user32.CreateDesktopW(f'odin_form_test_{os.getpid()}', None, None, 0, 0x10000000, None)
+    desktop = user32.CreateDesktopW(f'odin_form_test_{owner or os.getpid()}', None, None, 0, 0x10000000, None)
     if not desktop or not user32.SetThreadDesktop(desktop):
         raise RuntimeError('No hidden desktop')
+
+
+def running(done):
+    """True until `done` is set. Waits for the next message, so that a fake answers at once, like ODIN."""
+    user32.MsgWaitForMultipleObjects(0, None, False, 20, 0x04FF)
+    return not done.is_set()
 
 
 def on_hidden_desktop(test):

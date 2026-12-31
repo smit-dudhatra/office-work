@@ -23,8 +23,8 @@ import time
 from decimal import Decimal, InvalidOperation
 from itertools import cycle, islice
 
-from odin_form import (FIELDS, SETTINGS, FormError, OrderForm, _windows, differences,
-                       expected_form, fill, send_message, text_of, user32)
+from odin_form import (FIELDS, SETTINGS, FormError, OrderForm, ask_list, differences, expected_form,
+                       fill, items_of, send_message, user32)
 
 RESULT = SETTINGS.with_name('odin_timing.txt')
 PRICES = ('0.05', '0.10')  # Changing every round, so that both boxes are really typed into.
@@ -32,7 +32,7 @@ SETTLE_SECONDS = 1.0  # How long to watch for ODIN's own changes after a new str
 HOLD_SECONDS = 0.5  # How long the filled form must then stay exactly as it is.
 STRIKE_TIMEOUT_MS = 5000
 TARGET_MS = 500
-CB_GETCOUNT, CB_GETLBTEXT, CB_GETLBTEXTLEN, CB_SETCURSEL = 0x0146, 0x0148, 0x0149, 0x014E
+CB_SETCURSEL = 0x014E
 WM_COMMAND, CBN_SELCHANGE = 0x0111, 1
 
 
@@ -46,38 +46,16 @@ def number(text):
 class TimingForm(OrderForm):
     def strikes(self):
         """The strikes in the form's own list, as {position: text}."""
-        box, found = self._handles['strike'], {}
-        for position in range(self._ask(box, CB_GETCOUNT, 0)):
-            length = self._ask(box, CB_GETLBTEXTLEN, position)
-            text = ctypes.create_unicode_buffer(length + 1)
-            self._ask(box, CB_GETLBTEXT, position, ctypes.cast(text, ctypes.c_void_p))
-            if number(text.value.strip()) is not None:
-                found[position] = text.value.strip()
-        return found
+        return {position: text for position, text in items_of(self._handles['strike']).items()
+                if number(text) is not None}
 
     def choose_strike(self, position):
         """Select a strike, then tell the form, as Windows does when a person picks one."""
         box = self._handles['strike']
-        self._ask(box, CB_SETCURSEL, position)
+        ask_list(box, CB_SETCURSEL, position)
         # This notice is fixed to the strike list, so it cannot press a button.
         send_message(user32.GetParent(box), WM_COMMAND, CBN_SELCHANGE << 16 | FIELDS['strike'], box,
                      STRIKE_TIMEOUT_MS)
-
-    def everything(self):
-        """The text of every visible box in the form, to see what ODIN itself changes."""
-        window = user32.GetParent(self._handles['price'])
-        names = {handle: name for name, handle in self._handles.items()}
-        boxes = _windows(lambda visit: user32.EnumChildWindows(window, visit, 0),
-                         lambda h: user32.IsWindowVisible(h) and user32.GetParent(h) == window)
-        texts = {names.get(h, f'box {user32.GetDlgCtrlID(h)}'): text_of(h) for h in boxes}
-        return {'title': text_of(window), **texts}
-
-    @staticmethod
-    def _ask(box, message, wparam, lparam=None):
-        answer = ctypes.c_ssize_t(send_message(box, message, wparam, lparam)).value
-        if answer < 0:
-            raise FormError("ODIN's strike list did not accept a request.")
-        return answer
 
 
 def last_change(form, seconds):

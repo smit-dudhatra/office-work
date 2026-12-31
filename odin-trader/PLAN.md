@@ -14,9 +14,14 @@ form and read it back, but cannot submit it. You reported that it worked on the 
 **Phase 5 has started:** `real_order.py` fills in the open form, checks it and clicks Submit once.
 On 2026-12-30 this worked on the real form, but ODIN asked a question about the price range and that
 order was not sent. The bot now answers that one question itself.
-**Opening the form is built but not yet tried on ODIN:** `odin_watch.py` finds the contract in the
-market watch, selects it and sends F1 or F2 to that list. Until that works on the real ODIN, you
-still open the form yourself before running `real_order.py`.
+**Unlocking ODIN works on the real ODIN** (2026-12-31).
+**Opening the form works on the real ODIN** (2026-12-31): `real_order.py` opened it through Market
+Picture, checked it and submitted a real order.
+**The bot can stay running:** `python bot.py real` (or `test`) takes one typed order after another and
+prepares the form for the next one. Test mode works on the real ODIN (2026-12-31). `bot.py real` has not
+sent a real order yet.
+**Another strike is changed in the open form,** with ODIN's own price as proof (section 6). This check has
+only run on the fake ODIN so far. The first real order this way must be compared in F3.
 **Measuring the speed is built but not yet tried on ODIN:** `odin_timing.py` measures how fast the
 form takes a new strike, and cannot submit. It has only been tested on a fake form so far.
 To start the practice app: `python D:\office-work\odin-trader\app.py`
@@ -191,7 +196,8 @@ Two limits to understand:
 
 ## 5. When a person is still needed
 
-- Logging in to ODIN each morning. The bot does not store your password.
+- Logging in to ODIN each morning. The bot does not do that.
+- When ODIN is locked and none of your saved passwords opens it (section 6).
 - Any time the bot stops because it is unsure.
 - Windows or ODIN updates, which can change how the screen behaves.
 
@@ -219,14 +225,82 @@ Known (from reading window types only; nothing was clicked, typed or ordered):
 Because of this, the bot types digits directly into the quantity and price boxes instead of
 pressing keys for whichever window is in front. The digits cannot end up in another window.
 
+**ODIN's lock screen** ("Enter password to resume trading ..."): `real_order.py` unlocks ODIN before
+placing an order. You chose on 2026-12-31 to keep the passwords as plain text in `data/odin.json`,
+which is not in git. Anyone who can open that file can read them.
+
+- ODIN shows no message after a wrong password (from you). So if ODIN is still locked after 5
+  seconds, the bot takes the password as wrong and tries the next one.
+- Each password is tried at most once, in the order you saved them. After the last one the bot stops
+  and sends nothing.
+- A wrong one moves to "tried passwords" and is never used again unless you move it back, because too
+  many wrong tries could block your login.
+- If ODIN does show a message, the bot does not answer it and sends nothing.
+- ODIN stays unlocked after the order. While `bot.py` runs, it unlocks ODIN again within seconds, all
+  day (you chose this on 2026-12-31). So the lock does not protect ODIN then: anyone at this PC can
+  trade. Type `quit` first to keep ODIN locked.
+- The unlock worked on the real ODIN on 2026-12-31.
+
+**Opening the form for any contract** (your steps, chosen on 2026-12-31):
+
+1. If no Market Picture of the same index is open: select an option of that index in the market
+   watch, any strike, and press F5.
+2. In Market Picture, set expiry, strike and CE/PE. ODIN then shows the exchange's own contract
+   number. It must equal the number in Angel One's public list. If not, no order form is opened.
+3. If a form for the same side is open, change the contract in it (see below). Otherwise press F1 or
+   F2. Check the form: buy/sell, symbol, expiry, strike, CE/PE, client, product.
+4. Read the last price in Market Picture and check your limits against it. If ODIN's price is more
+   than 60 seconds old, nothing is sent.
+5. Type quantity and price, read the whole form back twice, and click Submit once.
+6. Close the form and open a new one for the same contract and side, for the next order.
+
+Whatever is already right is skipped. An open form is only used if everything in it is right.
+
+**Speed**, from the order to Submit:
+
+| Situation                        | Real ODIN, 2026-12-31 | Remark                                   |
+| -------------------------------- | --------------------- | ---------------------------------------- |
+| First version, one command       | 23 s                  | 13 s of it was starting up               |
+| Form already prepared            | 0.7 s                 |                                          |
+| Same, but ODIN was locked        | 2.2 s                 | No longer happens while `bot.py` runs    |
+| Other strike, close and reopen   | 4.6 s                 | 2.1 s of it is ODIN opening the form     |
+| Other strike, in the open form   | 2.9 s to 4.3 s        | 4.3 s was with another expiry            |
+| Market Picture closed (F5)       | 7.3 s                 |                                          |
+
+**Changing the contract in the open form** is faster than opening a new one. The risk is that the form
+shows the new strike while ODIN still holds the old contract. On 2026-12-31 you tested this three times,
+and ODIN filled in a price that fits the new contract each time:
+
+| Changed to          | ODIN filled in | Last price in Market Picture |
+| ------------------- | -------------- | ---------------------------- |
+| 05JAN2027 26450 CE  | 1.25           | 1.20                         |
+| 05JAN2027 25750 PE  | 514.40         | 509.65                       |
+| 12JAN2027 25750 PE  | 529.50         | 524.25                       |
+
+So you chose to use it for real orders too, with a check every time:
+
+- After the last change, ODIN must fill in another price by itself within 2 seconds. It may differ from
+  the last price in Market Picture by at most 3%, or 0.10 rupees for very cheap options.
+- Otherwise the bot closes the form and opens a new one, which costs about 2 seconds more. This also
+  happens when both contracts have the same price, because then there is nothing to see.
+- A form without that proof is never used for an order, also not later, as long as the bot keeps running.
+  If you stop the bot in the middle of an order, close the open form with Esc before you start it again.
+- After such an order the bot prints what to compare in F3: contract, strike and CE/PE.
+
+- You chose no fixed maximum time (2026-12-31). Each step has its own limit: 4 seconds for a window
+  to open or close, 5 for the contract, 5 for its price. After that nothing is sent.
+- Angel One's live prices are only used if you hold a position in another contract that you reported
+  with `checked filled`, because the daily loss limit needs that price too.
+- The first start each day takes about 9 seconds longer, for the contract list.
+
 Not known yet:
 
+- How many wrong passwords ODIN allows before it blocks the login.
 - The text of ODIN's second message after the price question.
-- How your market watch names contracts, and how to add a missing contract automatically. You chose
-  automatic adding; it comes after opening the form works.
-- Whether ODIN really switches contract when the bot changes the strike in an open form, and how
-  fast (`odin_timing.py` tests this).
-- Whether the bot can read the market watch and the order book.
+- Whether a real order goes out for the new contract after the change in the open form. Only F3 shows
+  this, so compare the first one there.
+- Which price ODIN fills in for SELL and for BANKNIFTY. If it does not fit, a new form is opened.
+- Whether the bot can read the order book.
 - How many seconds a complete order takes.
 - Whether ODIN on the separate PC needs any setup by "Your Broking Firm".
 
